@@ -1,12 +1,12 @@
 # Formats
 These files let a mod decide the offline schedule instead of leaving it to chance.
 
-Put them in a `DownloadLocal` mod. The patch reads `banner.tsv`, `event.tsv` and `login.tsv` when they are there, and makes the rest up on its own when they are not.
+Put them in a `DownloadLocal` mod. The patch reads `banner.tsv`, `event.tsv`, `login.tsv` and `club.tsv` when they are there, and makes the rest up on its own when they are not.
 
 Each line is one entry. Columns are separated by tabs. Lines starting with `#` are notes and are skipped, and so are empty lines.
 
 ## When
-The first two columns of every line say when it runs.
+The first two columns of every line in `banner.tsv`, `event.tsv` and `login.tsv` say when it runs.
 
 | repeat | when | runs |
 |---|---|---|
@@ -46,5 +46,15 @@ Replaces the seasonal and collab login rewards.
 
 - `login` is a login reward ID from the game's data, from `35000` up.
 
+## club.tsv
+Says whether the Officers' Club can be used.
+
+`allowed` `yes` or `no`
+
+- `yes`: the button that normally offers to buy the club turns it on and off instead.
+- `no`: that button shows "This mod does not support the officers club system." and the club stays off.
+
+Without the file, the club is allowed.
+
 ## Examples
-`banner.tsv`, `event.tsv` and `login.tsv` beside this file show every form.
+`banner.tsv`, `event.tsv`, `login.tsv` and `club.tsv` beside this file show every form.

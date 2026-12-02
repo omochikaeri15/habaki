@@ -1,7 +1,7 @@
 # Offline
 Makes the cat game fully offline, for good. Nothing reaches the game's servers, and nothing in the game ever asks for an update to keep working.
 
-Banners, events, login rewards and the Officers' Club run on a schedule the patch generates on the device. A mod can replace that schedule with its own files; see `assets/FORMATS.md`.
+Banners, events and login rewards run on a schedule the patch generates on the device. The Officers' Club is switched on and off with the button that normally offers to buy it, ad rewards come without the ad, and the language can be changed any time. A mod can replace the schedule and turn the club off with its own files; see `assets/FORMATS.md`.
 
 Work in progress, not usable yet.
 

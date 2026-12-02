@@ -1,0 +1,277 @@
+use std::{
+    ffi::{CStr, c_void},
+    fs, mem, ptr,
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use libc::{Dl_info, dladdr};
+use proxy::{Build, log};
+
+use super::{
+    bundle,
+    jni::{Env, Object},
+    table,
+};
+
+const RELEASED: i32 = 4;
+const CLUB: usize = 0x1f90;
+const DIALOGS: usize = 0x2e10;
+const DIALOG_KIND: i32 = 0x24;
+const CALL_SLOT: usize = 0x30;
+const DESTROY: usize = 4;
+const DESTROY_DEALLOCATE: usize = 5;
+const UNSUPPORTED: &CStr = c"This mod does not support the officers club system.";
+const STATE: &str = "offline-club";
+const SETTINGS: &str = "club.tsv";
+const END: u64 = 2_145_916_800;
+
+struct Addresses {
+    build: &'static str,
+    join_slot: usize,
+    join: usize,
+    app: usize,
+    request: usize,
+    request_head: [u8; 16],
+    noop: usize,
+    noop_call: usize,
+    show_dialog: usize,
+    show_dialog_head: [u8; 16],
+    dialog: usize,
+    dialog_call: usize,
+}
+
+const TABLE: &[Addresses] = &[
+    Addresses {
+        build: "11b681f0f4ade956a112e09769917aed4d6c2b0e",
+        join_slot: 0xc1_f370,
+        join: 0x86_c1c0,
+        app: 0xc4_1340,
+        request: 0x86_8ce0,
+        request_head: [0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec],
+        noop: 0xbf_f578,
+        noop_call: 0x33_79a0,
+        show_dialog: 0x84_bcc0,
+        show_dialog_head: [0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec],
+        dialog: 0xc1_f3b0,
+        dialog_call: 0x86_c450,
+    },
+    Addresses {
+        build: "d0fb41f0a8376c57634dbbff78be8b20b74af34a",
+        join_slot: 0xb5_07d0,
+        join: 0x7e_c704,
+        app: 0xb7_2950,
+        request: 0x7e_9374,
+        request_head: [0xff, 0x83, 0x05, 0xd1, 0xfd, 0x7b, 0x11, 0xa9, 0xfc, 0x93, 0x00, 0xf9, 0xf8, 0x5f, 0x13, 0xa9],
+        noop: 0xb3_09d8,
+        noop_call: 0x33_703c,
+        show_dialog: 0x7c_f4b8,
+        show_dialog_head: [0xff, 0x83, 0x03, 0xd1, 0xfd, 0x7b, 0x08, 0xa9, 0xfb, 0x4b, 0x00, 0xf9, 0xfa, 0x67, 0x0a, 0xa9],
+        dialog: 0xb5_0810,
+        dialog_call: 0x7e_c9b0,
+    },
+];
+
+type Join = unsafe extern "C" fn(*mut c_void, *mut c_void, *const i32);
+type Request = unsafe extern "C" fn(*mut c_void, *mut Function, bool);
+type ShowDialog = unsafe extern "C" fn(*mut c_void, *const Text, i32, i32, i32, *mut Function);
+type Release = unsafe extern "C" fn(*mut Function);
+
+#[repr(C)]
+struct Function {
+    buffer: [usize; 4],
+    call: *mut Function,
+}
+
+impl Function {
+    fn release(&mut self) {
+        let call = self.call;
+
+        let (target, slot) = match call {
+            _ if call.is_null() => return,
+            _ if ptr::eq(call, self) => (call, DESTROY),
+            _ => (call, DESTROY_DEALLOCATE),
+        };
+
+        let release = unsafe { mem::transmute::<usize, Release>(*target.cast::<*const usize>().read().add(slot)) };
+        unsafe { release(target) };
+    }
+}
+
+#[repr(C)]
+struct Text {
+    capacity: usize,
+    length: usize,
+    data: *const u8,
+}
+
+struct Game {
+    join: Join,
+    app: usize,
+    request: Request,
+    noop: usize,
+    show_dialog: ShowDialog,
+    dialog: usize,
+}
+
+static GAME: OnceLock<Game> = OnceLock::new();
+static STATE_PATH: OnceLock<String> = OnceLock::new();
+static MEMBER: AtomicBool = AtomicBool::new(false);
+static START: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn install(build: &Build) {
+    let Some(at) = TABLE.iter().find(|at| at.build == build.id) else {
+        log::warn("offline: no Officers' Club addresses for this build; the club button stays as it is");
+        return;
+    };
+
+    let Some(base) = base() else {
+        log::warn("offline: the game library's base could not be found; the club button stays as it is");
+        return;
+    };
+
+    if !matches(base, at) {
+        log::warn("offline: the Officers' Club code does not match; the club button stays as it is");
+        return;
+    }
+
+    let game = Game {
+        join: unsafe { mem::transmute::<usize, Join>(base + at.join) },
+        app: base + at.app,
+        request: unsafe { mem::transmute::<usize, Request>(base + at.request) },
+        noop: base + at.noop,
+        show_dialog: unsafe { mem::transmute::<usize, ShowDialog>(base + at.show_dialog) },
+        dialog: base + at.dialog,
+    };
+
+    if GAME.set(game).is_err() {
+        return;
+    }
+
+    if !table::write((base + at.join_slot) as *mut *const c_void, join as Join as *const c_void) {
+        log::warn("offline: the club button could not be taken over");
+    }
+}
+
+fn base() -> Option<usize> {
+    let symbol = proxy::original(c"JNI_OnLoad")?;
+    let mut info: Dl_info = unsafe { mem::zeroed() };
+
+    (unsafe { dladdr(symbol.as_ptr(), &raw mut info) } != 0 && !info.dli_fbase.is_null()).then_some(info.dli_fbase as usize)
+}
+
+fn matches(base: usize, at: &Addresses) -> bool {
+    let word = |offset: usize| unsafe { ((base + offset) as *const usize).read() };
+    let head = |offset: usize| unsafe { ((base + offset) as *const [u8; 16]).read() };
+
+    word(at.join_slot) == base + at.join
+        && word(at.noop + CALL_SLOT) == base + at.noop_call
+        && word(at.dialog + CALL_SLOT) == base + at.dialog_call
+        && head(at.request) == at.request_head
+        && head(at.show_dialog) == at.show_dialog_head
+}
+
+unsafe extern "C" fn join(this: *mut c_void, button: *mut c_void, state: *const i32) {
+    let Some(game) = GAME.get() else {
+        return;
+    };
+
+    if unsafe { state.read() } != RELEASED {
+        return unsafe { (game.join)(this, button, state) };
+    }
+
+    if !allowed() {
+        notice(game);
+        return;
+    }
+
+    toggle();
+    refresh(game);
+}
+
+fn refresh(game: &Game) {
+    let mut callback = Function { buffer: [game.noop, 0, 0, 0], call: ptr::null_mut() };
+    callback.call = &raw mut callback;
+
+    unsafe { (game.request)((game.app + CLUB) as *mut c_void, &raw mut callback, false) };
+    callback.release();
+}
+
+fn notice(game: &Game) {
+    let bytes = UNSUPPORTED.to_bytes();
+    let text = Text { capacity: (bytes.len() + 1).next_multiple_of(16) | 1, length: bytes.len(), data: bytes.as_ptr() };
+    let mut callback = Function { buffer: [game.dialog, 0, 0, 0], call: ptr::null_mut() };
+    callback.call = &raw mut callback;
+
+    unsafe { (game.show_dialog)((game.app + DIALOGS) as *mut c_void, &raw const text, 0, 0, DIALOG_KIND, &raw mut callback) };
+    callback.release();
+}
+
+fn allowed() -> bool {
+    bundle::read(SETTINGS).is_none_or(|text| {
+        !text
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .filter_map(|line| line.split_once('\t'))
+            .any(|(key, value)| key.trim() == "allowed" && value.trim() == "no")
+    })
+}
+
+fn toggle() {
+    let member = !MEMBER.load(Ordering::Acquire);
+    let start = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs());
+
+    MEMBER.store(member, Ordering::Release);
+    START.store(start, Ordering::Release);
+    log::info(if member { "offline: Officers' Club switched on" } else { "offline: Officers' Club switched off" });
+
+    let Some(path) = STATE_PATH.get() else {
+        log::warn("offline: the club state could not be saved: no files folder");
+        return;
+    };
+
+    let saved = if member { fs::write(path, start.to_string()) } else { fs::remove_file(path) };
+
+    if let Err(err) = saved {
+        log::warn(&format!("offline: the club state could not be saved: {err}"));
+    }
+}
+
+pub(crate) fn attach(env: Env, activity: Object) {
+    if STATE_PATH.get().is_some() || !env.push_frame(4) {
+        return;
+    }
+
+    let folder = files(env, activity);
+    env.pop_frame();
+
+    let Some(folder) = folder else {
+        log::warn("offline: the app's files folder could not be read; the club state will not persist");
+        return;
+    };
+
+    let path = format!("{folder}/{STATE}");
+
+    if let Some(start) = fs::read_to_string(&path).ok().and_then(|text| text.trim().parse().ok()) {
+        MEMBER.store(true, Ordering::Release);
+        START.store(start, Ordering::Release);
+    }
+
+    if STATE_PATH.set(path).is_err() {
+        log::warn("offline: the club state was attached twice");
+    }
+}
+
+fn files(env: Env, activity: Object) -> Option<String> {
+    let get_files = env.method(env.class_of(activity)?, c"getFilesDir", c"()Ljava/io/File;")?;
+    let folder = env.call_object(activity, get_files, &[])?;
+    let get_path = env.method(env.class_of(folder)?, c"getAbsolutePath", c"()Ljava/lang/String;")?;
+    env.read_string(env.call_object(folder, get_path, &[])?)
+}
+
+pub(crate) fn member() -> Option<(u64, u64)> {
+    (MEMBER.load(Ordering::Acquire) && allowed()).then(|| (START.load(Ordering::Acquire).min(END - 1), END))
+}

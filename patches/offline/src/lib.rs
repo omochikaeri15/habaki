@@ -7,6 +7,8 @@ mod calendar;
 #[cfg(target_os = "android")]
 mod catalog;
 #[cfg(target_os = "android")]
+mod club;
+#[cfg(target_os = "android")]
 mod jni;
 #[cfg(target_os = "android")]
 mod language;

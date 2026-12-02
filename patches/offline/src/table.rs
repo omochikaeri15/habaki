@@ -77,7 +77,7 @@ unsafe extern "C" fn void_v(env: *mut c_void, object: Object, method: Method, ar
     let original = unsafe { mem::transmute::<*mut c_void, CallVoidMethodV>(VOID.load(Ordering::Acquire)) };
     unsafe { original(env, object, method, args) }
 }
-fn write(slot: *mut *const c_void, value: *const c_void) -> bool {
+pub(super) fn write(slot: *mut *const c_void, value: *const c_void) -> bool {
     let Ok(page) = usize::try_from(unsafe { sysconf(_SC_PAGESIZE) }) else {
         log::error("offline: the page size could not be read");
         return false;

@@ -19,6 +19,9 @@ const PLATINUM_SLOT: usize = 5;
 const RARE: u32 = 1;
 const CAPSULE: u32 = 4;
 const PRICE: u32 = 150;
+const GUARANTEED_FLAGS: u32 = 0x1078;
+const STEP_UP_FLAGS: u32 = 4;
+const UBER: usize = 3;
 const DURATIONS: [i64; 4] = [3, 4, 5, 7];
 const BASE_DROUGHT: i64 = 60;
 const SPECIAL_DROUGHT: i64 = 150;
@@ -63,11 +66,37 @@ struct CollabRun {
 
 struct Spans(Vec<(&'static str, u32, u32)>);
 
+#[derive(Clone, Copy, PartialEq)]
+enum Bonus {
+    Plain,
+    Guaranteed,
+    StepUp,
+}
+
+impl Bonus {
+    fn roll(stream: &mut Stream) -> Self {
+        match stream.below(100) {
+            0..8 => Self::Guaranteed,
+            8..12 => Self::StepUp,
+            _ => Self::Plain,
+        }
+    }
+
+    fn flags(self) -> u32 {
+        match self {
+            Self::Plain => 0,
+            Self::Guaranteed => GUARANTEED_FLAGS,
+            Self::StepUp => STEP_UP_FLAGS,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Shown {
     set: u32,
     rates: [u32; 5],
     run: Run,
+    bonus: Bonus,
 }
 
 pub(crate) fn generate(now: Now, overrides: &Overrides) -> Files {
@@ -87,7 +116,7 @@ fn active(entries: &[Entry], day: i64) -> impl Iterator<Item = (&Content, Run)> 
 fn file_slots(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, entries: &[Entry]) -> Vec<(usize, Shown)> {
     let mut chosen: Vec<(usize, Shown)> = active(entries, now.day)
         .filter_map(|(content, run)| match content {
-            Content::Banner { slot, set, rates } => Some((*slot, Shown { set: *set, rates: *rates, run })),
+            Content::Banner { slot, set, rates } => Some((*slot, Shown { set: *set, rates: *rates, run, bonus: Bonus::Plain })),
             _ => None,
         })
         .collect();
@@ -202,13 +231,13 @@ fn overrides(catalog: &Catalog, collabs: &[CollabRun], spans: &Spans, day: i64) 
         .banners
         .iter()
         .filter_map(|banner| match (banner.kind, collab) {
-            (Kind::Collab(name), Some(active)) if name == active.name => Some(Shown { set: banner.set, rates: banner.rates, run: active.run }),
+            (Kind::Collab(name), Some(active)) if name == active.name => Some(Shown { set: banner.set, rates: banner.rates, run: active.run, bonus: Bonus::Plain }),
             _ => None,
         })
         .collect();
 
     shown.extend(catalog.banners.iter().filter_map(|banner| match banner.kind {
-        Kind::Season(name) => spans.run(name, day).map(|run| Shown { set: banner.set, rates: banner.rates, run }),
+        Kind::Season(name) => spans.run(name, day).map(|run| Shown { set: banner.set, rates: banner.rates, run, bonus: Bonus::Plain }),
         _ => None,
     }));
 
@@ -219,6 +248,7 @@ fn overrides(catalog: &Catalog, collabs: &[CollabRun], spans: &Spans, day: i64) 
 fn slots(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans) -> Vec<Shown> {
     let banners = &catalog.banners;
     let mut stream = Stream::new("banner");
+    let mut events = Stream::new("banner event");
     let mut last_seen = vec![EPOCH; banners.len()];
     let mut running: [Option<(usize, Shown)>; SLOTS] = [None; SLOTS];
     let mut today: Vec<(Shown, bool)> = Vec::new();
@@ -242,8 +272,9 @@ fn slots(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans) -> V
                     Some(alternate) if stream.below(2) == 1 => alternate,
                     _ => banner.set,
                 };
+                let bonus = if banner.kind == Kind::Base { Bonus::roll(&mut events) } else { Bonus::Plain };
                 last_seen[index] = day;
-                running[slot] = Some((index, Shown { set, rates: banner.rates, run: Run { start: day, end: day + length } }));
+                running[slot] = Some((index, Shown { set, rates: banner.rates, run: Run { start: day, end: day + length }, bonus }));
             }
         }
 
@@ -306,7 +337,7 @@ fn gatya(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file
     let forever = Run { start: calendar::day_of_stamp(20_200_101), end: now.day + ENDLESS };
     for banner in catalog.banners.iter().filter(|banner| banner.kind == Kind::Permanent) {
         let slot = if banner.rates[4] > 0 { LEGEND_SLOT } else { PLATINUM_SLOT };
-        gatya_row(&mut rows, Row { kind: RARE, slot, shown: Shown { set: banner.set, rates: banner.rates, run: forever }, price: 0, version: VERSION, message: "" });
+        gatya_row(&mut rows, Row { kind: RARE, slot, shown: Shown { set: banner.set, rates: banner.rates, run: forever, bonus: Bonus::Plain }, price: 0, version: VERSION, message: "" });
     }
 
     let running = match &file.banners {
@@ -320,8 +351,8 @@ fn gatya(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file
     if let Some(entries) = &file.banners {
         for (content, run) in active(entries, now.day) {
             match content {
-                Content::NoGacha => gatya_row(&mut rows, Row { kind: RARE, slot: 0, shown: Shown { set: 0, rates: [0, 10_000, 0, 0, 0], run }, price: PRICE, version: GATE, message: NO_GACHA }),
-                Content::Capsule { position, set, rates } => gatya_row(&mut rows, Row { kind: CAPSULE, slot: *position, shown: Shown { set: *set, rates: *rates, run }, price: 0, version: VERSION, message: "" }),
+                Content::NoGacha => gatya_row(&mut rows, Row { kind: RARE, slot: 0, shown: Shown { set: 0, rates: [0, 10_000, 0, 0, 0], run, bonus: Bonus::Plain }, price: PRICE, version: GATE, message: NO_GACHA }),
+                Content::Capsule { position, set, rates } => gatya_row(&mut rows, Row { kind: CAPSULE, slot: *position, shown: Shown { set: *set, rates: *rates, run, bonus: Bonus::Plain }, price: 0, version: VERSION, message: "" }),
                 _ => {}
             }
         }
@@ -346,7 +377,7 @@ fn gatya(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file
         };
         if let Some(run) = run {
             for &set in &capsule.sets {
-                gatya_row(&mut rows, Row { kind: CAPSULE, slot: position, shown: Shown { set, rates: capsule.rates, run }, price: 0, version: VERSION, message: "" });
+                gatya_row(&mut rows, Row { kind: CAPSULE, slot: position, shown: Shown { set, rates: capsule.rates, run, bonus: Bonus::Plain }, price: 0, version: VERSION, message: "" });
                 position += 1;
             }
         }
@@ -372,9 +403,10 @@ fn gatya_row(rows: &mut String, row: Row) {
         let _ = write!(rows, "\t-1{}\t{texts}", "\t0".repeat(13));
     }
 
-    let _ = write!(rows, "\t{}\t{}\t0\t0", row.shown.set, row.price);
-    for rate in row.shown.rates {
-        let _ = write!(rows, "\t{rate}\t0");
+    let _ = write!(rows, "\t{}\t{}\t0\t{}", row.shown.set, row.price, row.shown.bonus.flags());
+    for (tier, rate) in row.shown.rates.into_iter().enumerate() {
+        let guaranteed = u32::from(tier == UBER && row.shown.bonus == Bonus::Guaranteed);
+        let _ = write!(rows, "\t{rate}\t{guaranteed}");
     }
     let _ = writeln!(rows, "\t{}{texts}", row.message);
 }

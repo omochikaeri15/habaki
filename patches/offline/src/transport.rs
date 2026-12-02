@@ -14,6 +14,7 @@ use proxy::{Build, log};
 use super::{
     ads,
     bundle::{self, Asset},
+    club,
     jni::{Env, Method, Object, Shared, Value, Vm},
     server::{self, Answer, Request},
     table,
@@ -74,6 +75,7 @@ pub(crate) fn install(build: &Build, vm: *mut c_void) -> bool {
     };
 
     ads::resolve(env, game.activity.0);
+    club::install(build);
 
     if GAME.set(game).is_err() {
         log::error("offline: installed twice");
@@ -129,6 +131,7 @@ pub(crate) fn request(env: Env, activity: Object, mut args: Args) -> i32 {
     };
 
     bundle::attach(env, activity, game.get_assets.0);
+    club::attach(env, activity);
 
     let answer = server::answer(&request);
     let verdict = match &answer {

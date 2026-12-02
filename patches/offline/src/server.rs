@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::{calendar, overrides, schedule, sign};
+use super::{calendar, club, overrides, schedule, sign};
 
 const ASSETS: &str = "nyanko-assets.ponosgames.com";
 const BACKUPS: &str = "nyanko-backups.ponosgames.com";
@@ -13,7 +13,7 @@ const SIGNATURE: &str = "Nyanko-Signature";
 const JSON: &str = "application/json";
 const TSV: &str = "text/tab-separated-values";
 const CODE_LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
-const CODE_LEN: usize = 9;
+const INQUIRY_CODE: &str = "offline";
 
 pub(crate) struct Request {
     pub(crate) method: String,
@@ -90,7 +90,7 @@ fn range_start(range: &str) -> Option<u64> {
 
 fn backups(query: &str) -> Answer {
     match parameter(query, "action") {
-        Some("createAccount") => json(200, &format!(r#"{{"success":true,"accountId":"{}"}}"#, code(CODE_LEN))),
+        Some("createAccount") => json(200, &format!(r#"{{"success":true,"accountId":"{INQUIRY_CODE}"}}"#)),
         Some("getTime") => json(200, &format!(r#"{{"success":true,"timestamp":{}}}"#, now())),
         Some("canBackup") => json(200, r#"{"success":false}"#),
         _ => Answer::Fail,
@@ -118,10 +118,16 @@ fn events(path: &str) -> Answer {
 }
 
 fn club(path: &str) -> Answer {
-    match path.rsplit('/').next() {
-        Some("info.php" | "check.php") => Answer::Reply { code: 404, kind: JSON, headers: Vec::new(), body: Vec::new() },
+    match (path.rsplit('/').next(), club::member()) {
+        (Some(page @ ("info.php" | "check.php")), Some((start, end))) => json(200, &membership(page == "check.php", start, end)),
+        (Some("info.php" | "check.php"), None) => Answer::Reply { code: 404, kind: JSON, headers: Vec::new(), body: Vec::new() },
         _ => Answer::Fail,
     }
+}
+
+fn membership(check: bool, start: u64, end: u64) -> String {
+    let extension = if check { r#","isExtension":true"# } else { "" };
+    format!(r#"{{"clubId":1,"accumulationCount":1,"validPeriod":{{"total":{{"startTimestamp":{start},"endTimestamp":{end}}}}}{extension}}}"#)
 }
 
 fn json(code: i32, body: &str) -> Answer {
