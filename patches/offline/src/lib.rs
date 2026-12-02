@@ -1,4 +1,6 @@
 #[cfg(target_os = "android")]
+mod ads;
+#[cfg(target_os = "android")]
 mod bundle;
 #[cfg(target_os = "android")]
 mod calendar;
@@ -6,6 +8,8 @@ mod calendar;
 mod catalog;
 #[cfg(target_os = "android")]
 mod jni;
+#[cfg(target_os = "android")]
+mod language;
 #[cfg(target_os = "android")]
 mod overrides;
 #[cfg(target_os = "android")]

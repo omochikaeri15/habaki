@@ -12,6 +12,7 @@ use std::{
 use proxy::{Build, log};
 
 use super::{
+    ads,
     bundle::{self, Asset},
     jni::{Env, Method, Object, Shared, Value, Vm},
     server::{self, Answer, Request},
@@ -71,6 +72,8 @@ pub(crate) fn install(build: &Build, vm: *mut c_void) -> bool {
         log::error(&format!("offline: build {} does not have the classes or symbols the patch needs", build.id));
         return false;
     };
+
+    ads::resolve(env, game.activity.0);
 
     if GAME.set(game).is_err() {
         log::error("offline: installed twice");
@@ -171,6 +174,7 @@ pub extern "C" fn Java_jp_co_ponos_battlecats_MyActivity_appUpdateDraw(env: *mut
     };
 
     drain(game, Env::new(env), class);
+    ads::drain(Env::new(env));
     unsafe { (game.update_draw)(env, class) };
 }
 

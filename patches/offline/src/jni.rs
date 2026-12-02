@@ -14,9 +14,12 @@ const PUSH_LOCAL_FRAME: usize = 19;
 const POP_LOCAL_FRAME: usize = 20;
 const NEW_GLOBAL_REF: usize = 21;
 const DELETE_LOCAL_REF: usize = 23;
+const GET_OBJECT_CLASS: usize = 31;
 const GET_METHOD_ID: usize = 33;
 const CALL_OBJECT_METHOD_A: usize = 36;
+pub(crate) const CALL_BOOLEAN_METHOD_V: usize = 38;
 pub(crate) const CALL_INT_METHOD_V: usize = 50;
+pub(crate) const CALL_VOID_METHOD_V: usize = 62;
 const GET_STATIC_METHOD_ID: usize = 113;
 const CALL_STATIC_OBJECT_METHOD_A: usize = 116;
 const NEW_STRING_UTF: usize = 167;
@@ -66,6 +69,11 @@ impl Env {
     pub(crate) fn find_class(self, name: &CStr) -> Option<Object> {
         let find: unsafe extern "C" fn(*mut c_void, *const c_char) -> Object = unsafe { self.function(FIND_CLASS) };
         self.checked(unsafe { find(self.raw(), name.as_ptr()) })
+    }
+
+    pub(crate) fn class_of(self, object: Object) -> Option<Object> {
+        let get: unsafe extern "C" fn(*mut c_void, Object) -> Object = unsafe { self.function(GET_OBJECT_CLASS) };
+        self.checked(unsafe { get(self.raw(), object) })
     }
 
     pub(crate) fn method(self, class: Object, name: &CStr, signature: &CStr) -> Option<Method> {

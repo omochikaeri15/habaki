@@ -8,40 +8,75 @@ use libc::{_SC_PAGESIZE, PROT_EXEC, PROT_READ, PROT_WRITE, mprotect, sysconf};
 use proxy::log;
 
 use super::{
-    jni::{CALL_INT_METHOD_V, Env, Method, Object},
-    transport,
+    ads,
+    jni::{CALL_BOOLEAN_METHOD_V, CALL_INT_METHOD_V, CALL_VOID_METHOD_V, Env, Method, Object},
+    language, transport,
     varargs::{Args, Raw},
 };
 
 type CallIntMethodV = unsafe extern "C" fn(*mut c_void, Object, Method, Raw) -> i32;
+type CallBooleanMethodV = unsafe extern "C" fn(*mut c_void, Object, Method, Raw) -> u8;
+type CallVoidMethodV = unsafe extern "C" fn(*mut c_void, Object, Method, Raw);
 
-static ORIGINAL: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static INT: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static BOOLEAN: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static VOID: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static TARGET: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 
 pub(super) fn hook(env: Env, target: Method) -> bool {
-    let slot = unsafe { env.table().add(CALL_INT_METHOD_V) }.cast_mut();
-    let ours = intercept as CallIntMethodV as *const c_void;
-    let current = unsafe { slot.read() };
-
     TARGET.store(target, Ordering::Release);
+
+    swap(env, CALL_INT_METHOD_V, int_v as CallIntMethodV as *const c_void, &INT)
+        && swap(env, CALL_BOOLEAN_METHOD_V, boolean_v as CallBooleanMethodV as *const c_void, &BOOLEAN)
+        && swap(env, CALL_VOID_METHOD_V, void_v as CallVoidMethodV as *const c_void, &VOID)
+}
+
+fn swap(env: Env, index: usize, ours: *const c_void, original: &AtomicPtr<c_void>) -> bool {
+    let slot = unsafe { env.table().add(index) }.cast_mut();
+    let current = unsafe { slot.read() };
 
     if current == ours {
         return true;
     }
 
-    ORIGINAL.store(current.cast_mut(), Ordering::Release);
+    original.store(current.cast_mut(), Ordering::Release);
     write(slot, ours)
 }
 
-unsafe extern "C" fn intercept(env: *mut c_void, object: Object, method: Method, args: Raw) -> i32 {
+unsafe extern "C" fn int_v(env: *mut c_void, object: Object, method: Method, args: Raw) -> i32 {
     if !method.is_null() && method == TARGET.load(Ordering::Acquire) {
-        return transport::request(Env::new(env), object, unsafe { Args::new(args) });
+        let env = Env::new(env);
+        language::attach(env, object);
+        return transport::request(env, object, unsafe { Args::new(args) });
     }
 
-    let original = unsafe { mem::transmute::<*mut c_void, CallIntMethodV>(ORIGINAL.load(Ordering::Acquire)) };
+    if language::watched(method)
+        && let Some(value) = language::answer(Env::new(env), unsafe { Args::new(args) })
+    {
+        return value;
+    }
+
+    let original = unsafe { mem::transmute::<*mut c_void, CallIntMethodV>(INT.load(Ordering::Acquire)) };
     unsafe { original(env, object, method, args) }
 }
 
+unsafe extern "C" fn boolean_v(env: *mut c_void, object: Object, method: Method, args: Raw) -> u8 {
+    if let Some(value) = ads::available(method) {
+        return value;
+    }
+
+    let original = unsafe { mem::transmute::<*mut c_void, CallBooleanMethodV>(BOOLEAN.load(Ordering::Acquire)) };
+    unsafe { original(env, object, method, args) }
+}
+
+unsafe extern "C" fn void_v(env: *mut c_void, object: Object, method: Method, args: Raw) {
+    if ads::answer(method) {
+        return;
+    }
+
+    let original = unsafe { mem::transmute::<*mut c_void, CallVoidMethodV>(VOID.load(Ordering::Acquire)) };
+    unsafe { original(env, object, method, args) }
+}
 fn write(slot: *mut *const c_void, value: *const c_void) -> bool {
     let Ok(page) = usize::try_from(unsafe { sysconf(_SC_PAGESIZE) }) else {
         log::error("offline: the page size could not be read");
