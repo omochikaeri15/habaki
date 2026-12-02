@@ -1,0 +1,300 @@
+use std::{
+    collections::VecDeque,
+    ffi::{CStr, c_void},
+    mem, ptr, slice,
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicI32, Ordering},
+    },
+    thread,
+};
+
+use proxy::{Build, log};
+
+use super::{
+    bundle::{self, Asset},
+    jni::{Env, Method, Object, Shared, Value, Vm},
+    server::{self, Answer, Request},
+    table,
+    varargs::Args,
+};
+
+const ACTIVITY: &CStr = c"jp/co/ponos/battlecats/MyActivity";
+const NEW_HTTP_REQUEST: &CStr = c"newHttpRequest";
+const NEW_HTTP_REQUEST_SIGNATURE: &CStr = c"(Ljava/lang/String;Ljava/lang/String;FLjava/util/HashMap;Ljava/nio/ByteBuffer;[Ljava/lang/String;ZZ)I";
+const FIRST_HANDLE: i32 = 0x4000_0000;
+const CHUNK: usize = 0x10000;
+const FRAME: i32 = 16;
+const EMPTY_HEADERS: &str = "{}";
+
+type NewResponse = unsafe extern "C" fn(*mut c_void, Object, i32, i32, Object, Object, Object, u8);
+type OnHeaders = unsafe extern "C" fn(*mut c_void, Object, i32, i32, Object, Object);
+type OnData = unsafe extern "C" fn(*mut c_void, Object, i32, Object);
+type OnFinish = unsafe extern "C" fn(*mut c_void, Object, i32, u8);
+type UpdateDraw = unsafe extern "C" fn(*mut c_void, Object);
+
+struct Game {
+    vm: Vm,
+    activity: Shared,
+    byte_buffer: Shared,
+    allocate_direct: Shared,
+    map_get: Shared,
+    get_assets: Shared,
+    new_response: NewResponse,
+    on_headers: OnHeaders,
+    on_data: OnData,
+    on_finish: OnFinish,
+    update_draw: UpdateDraw,
+}
+
+struct Pending {
+    handle: i32,
+    url: String,
+    direct: bool,
+    individual: bool,
+    answer: Answer,
+}
+
+static GAME: OnceLock<Game> = OnceLock::new();
+static PENDING: Mutex<VecDeque<Pending>> = Mutex::new(VecDeque::new());
+static HANDLE: AtomicI32 = AtomicI32::new(FIRST_HANDLE);
+
+pub(crate) fn install(build: &Build, vm: *mut c_void) -> bool {
+    let vm = Vm::new(vm);
+
+    let Some(env) = vm.env() else {
+        log::error("offline: no JNIEnv during JNI_OnLoad");
+        return false;
+    };
+
+    let Some((game, target)) = resolve(vm, env) else {
+        log::error(&format!("offline: build {} does not have the classes or symbols the patch needs", build.id));
+        return false;
+    };
+
+    if GAME.set(game).is_err() {
+        log::error("offline: installed twice");
+        return false;
+    }
+
+    table::hook(env, target)
+}
+
+fn resolve(vm: Vm, env: Env) -> Option<(Game, Method)> {
+    let activity = env.find_class(ACTIVITY)?;
+    let target = env.method(activity, NEW_HTTP_REQUEST, NEW_HTTP_REQUEST_SIGNATURE)?;
+    let byte_buffer = env.find_class(c"java/nio/ByteBuffer")?;
+    let map = env.find_class(c"java/util/HashMap")?;
+    let context = env.find_class(c"android/content/Context")?;
+
+    let game = Game {
+        vm,
+        activity: env.global(activity)?,
+        allocate_direct: Shared(env.static_method(byte_buffer, c"allocateDirect", c"(I)Ljava/nio/ByteBuffer;")?),
+        byte_buffer: env.global(byte_buffer)?,
+        map_get: Shared(env.method(map, c"get", c"(Ljava/lang/Object;)Ljava/lang/Object;")?),
+        get_assets: Shared(env.method(context, c"getAssets", c"()Landroid/content/res/AssetManager;")?),
+        new_response: unsafe { mem::transmute::<*mut c_void, NewResponse>(game_symbol(c"Java_jp_co_ponos_battlecats_MyActivity_newResponse")?) },
+        on_headers: unsafe { mem::transmute::<*mut c_void, OnHeaders>(game_symbol(c"Java_jp_co_ponos_battlecats_MyActivity_onResponseCodeHeaders")?) },
+        on_data: unsafe { mem::transmute::<*mut c_void, OnData>(game_symbol(c"Java_jp_co_ponos_battlecats_MyActivity_onResponseData")?) },
+        on_finish: unsafe { mem::transmute::<*mut c_void, OnFinish>(game_symbol(c"Java_jp_co_ponos_battlecats_MyActivity_onResponseFinish")?) },
+        update_draw: unsafe { mem::transmute::<*mut c_void, UpdateDraw>(game_symbol(c"Java_jp_co_ponos_battlecats_MyActivity_appUpdateDraw")?) },
+    };
+
+    Some((game, target))
+}
+
+fn game_symbol(name: &CStr) -> Option<*mut c_void> {
+    proxy::original(name).map(|symbol| symbol.as_ptr())
+}
+
+pub(crate) fn request(env: Env, activity: Object, mut args: Args) -> i32 {
+    let Some(game) = GAME.get() else {
+        return 0;
+    };
+
+    let (method, url) = unsafe { (args.object(), args.object()) };
+    let _timeout = unsafe { args.double() };
+    let (headers, body, _cookies) = unsafe { (args.object(), args.object(), args.object()) };
+    let (direct, individual) = unsafe { (args.int() != 0, args.int() != 0) };
+
+    let request = Request {
+        method: env.read_string(method).unwrap_or_default(),
+        url: env.read_string(url).unwrap_or_default(),
+        range: header(env, game, headers, "Range"),
+        body: env.buffer(body).map(|(start, len)| unsafe { slice::from_raw_parts(start, len) }.to_vec()).unwrap_or_default(),
+    };
+
+    bundle::attach(env, activity, game.get_assets.0);
+
+    let answer = server::answer(&request);
+    let verdict = match &answer {
+        Answer::Fail => "refused".to_string(),
+        Answer::Reply { code, body, .. } => format!("answered {code} with {} bytes", body.len()),
+        Answer::Download { name, start } => format!("bundled {name} from byte {start}"),
+    };
+    log::info(&format!("offline: {} {} ({} bytes): {verdict}", request.method, request.url, request.body.len()));
+
+    let handle = HANDLE.fetch_add(1, Ordering::Relaxed);
+    let pending = Pending { handle, url: request.url, direct, individual, answer };
+
+    let Ok(mut queue) = PENDING.lock() else {
+        log::error("offline: the request queue is poisoned");
+        return 0;
+    };
+
+    queue.push_back(pending);
+    handle
+}
+
+fn header(env: Env, game: &Game, headers: Object, name: &str) -> Option<String> {
+    if headers.is_null() {
+        return None;
+    }
+
+    let key = env.string(name);
+    let value = env.call_object(headers, game.map_get.0, &[Value { object: key }]);
+    let text = value.and_then(|value| env.read_string(value));
+
+    env.delete_local(key);
+    if let Some(value) = value {
+        env.delete_local(value);
+    }
+
+    text
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn Java_jp_co_ponos_battlecats_MyActivity_appUpdateDraw(env: *mut c_void, class: Object) {
+    let Some(game) = GAME.get() else {
+        return;
+    };
+
+    drain(game, Env::new(env), class);
+    unsafe { (game.update_draw)(env, class) };
+}
+
+fn drain(game: &'static Game, env: Env, class: Object) {
+    let pending: Vec<Pending> = PENDING.lock().map(|mut queue| queue.drain(..).collect()).unwrap_or_default();
+
+    for item in pending {
+        if item.direct {
+            let spawned = thread::Builder::new().name("offline-http".into()).spawn(move || on_worker(game, item));
+
+            if let Err(err) = spawned {
+                log::error(&format!("offline: a download thread could not start: {err}"));
+            }
+        } else {
+            deliver(game, env, class, item);
+        }
+    }
+}
+
+fn on_worker(game: &Game, item: Pending) {
+    let Some(env) = game.vm.attach() else {
+        log::error(&format!("offline: a download thread could not attach to the VM for {}", item.url));
+        return;
+    };
+
+    deliver(game, env, game.activity.0, item);
+    game.vm.detach();
+}
+
+fn deliver(game: &Game, env: Env, class: Object, item: Pending) {
+    if !env.push_frame(FRAME) {
+        log::error(&format!("offline: no room for local references answering {}", item.url));
+        return;
+    }
+
+    match &item.answer {
+        Answer::Fail => fail(game, env, class, &item),
+        Answer::Reply { code, kind, headers, body } => respond(game, env, class, &item, *code, (kind, headers), body),
+        Answer::Download { name, start } => match Asset::open(name, *start) {
+            Some(asset) => stream(game, env, class, &item, asset),
+            None => {
+                log::warn(&format!("offline: payload {name} is not bundled"));
+                fail(game, env, class, &item);
+            }
+        },
+    }
+
+    env.pop_frame();
+}
+
+fn fail(game: &Game, env: Env, class: Object, item: &Pending) {
+    if item.individual {
+        unsafe { (game.on_finish)(env.raw(), class, item.handle, 1) };
+    } else {
+        let url = env.string(&item.url);
+        let headers = env.string(EMPTY_HEADERS);
+        unsafe { (game.new_response)(env.raw(), class, item.handle, 0, url, headers, ptr::null_mut(), 1) };
+    }
+}
+
+fn respond(game: &Game, env: Env, class: Object, item: &Pending, code: i32, (kind, extra): (&str, &[(&str, String)]), body: &[u8]) {
+    let url = env.string(&item.url);
+    let more: String = extra.iter().map(|(name, value)| format!(r#","{name}":"{value}""#)).collect();
+    let headers = env.string(&format!(r#"{{"Content-Length":"{}","Content-Type":"{kind}"{more}}}"#, body.len()));
+    let buffer = direct_buffer(game, env, body);
+
+    if item.individual {
+        unsafe { (game.on_headers)(env.raw(), class, item.handle, code, url, headers) };
+        if !body.is_empty() {
+            unsafe { (game.on_data)(env.raw(), class, item.handle, buffer) };
+        }
+        unsafe { (game.on_finish)(env.raw(), class, item.handle, 0) };
+    } else {
+        unsafe { (game.new_response)(env.raw(), class, item.handle, code, url, headers, buffer, 0) };
+    }
+}
+
+fn stream(game: &Game, env: Env, class: Object, item: &Pending, mut asset: Asset) {
+    let remaining = asset.length - asset.start;
+    let (code, headers) = match asset.start {
+        0 => (200, format!(r#"{{"Content-Length":"{remaining}","Content-Type":"application/zip"}}"#)),
+        start => (
+            206,
+            format!(r#"{{"Content-Length":"{remaining}","Content-Range":"bytes {start}-{}/{}","Content-Type":"application/zip"}}"#, asset.length.saturating_sub(1), asset.length),
+        ),
+    };
+    let url = env.string(&item.url);
+    let headers = env.string(&headers);
+    let mut chunk = vec![0; CHUNK];
+
+    if !item.individual {
+        let mut body = Vec::new();
+        while let read @ 1.. = asset.read(&mut chunk) {
+            body.extend_from_slice(&chunk[..read]);
+        }
+        let buffer = direct_buffer(game, env, &body);
+        unsafe { (game.new_response)(env.raw(), class, item.handle, code, url, headers, buffer, 0) };
+        return;
+    }
+
+    unsafe { (game.on_headers)(env.raw(), class, item.handle, code, url, headers) };
+
+    while let read @ 1.. = asset.read(&mut chunk) {
+        let buffer = direct_buffer(game, env, &chunk[..read]);
+        unsafe { (game.on_data)(env.raw(), class, item.handle, buffer) };
+        env.delete_local(buffer);
+    }
+
+    unsafe { (game.on_finish)(env.raw(), class, item.handle, 0) };
+}
+
+fn direct_buffer(game: &Game, env: Env, bytes: &[u8]) -> Object {
+    let Ok(len) = i32::try_from(bytes.len()) else {
+        return ptr::null_mut();
+    };
+
+    let Some(buffer) = env.call_static_object(game.byte_buffer.0, game.allocate_direct.0, &[Value { int: len }]) else {
+        log::error("offline: a response buffer could not be allocated");
+        return ptr::null_mut();
+    };
+
+    if let Some((start, capacity)) = env.buffer(buffer) {
+        unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), start, bytes.len().min(capacity)) };
+    }
+
+    buffer
+}

@@ -1,0 +1,88 @@
+use std::{
+    ffi::c_void,
+    fs, mem, ptr,
+    sync::atomic::{AtomicPtr, Ordering},
+};
+
+use libc::{_SC_PAGESIZE, PROT_EXEC, PROT_READ, PROT_WRITE, mprotect, sysconf};
+use proxy::log;
+
+use super::{
+    jni::{CALL_INT_METHOD_V, Env, Method, Object},
+    transport,
+    varargs::{Args, Raw},
+};
+
+type CallIntMethodV = unsafe extern "C" fn(*mut c_void, Object, Method, Raw) -> i32;
+
+static ORIGINAL: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static TARGET: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+
+pub(super) fn hook(env: Env, target: Method) -> bool {
+    let slot = unsafe { env.table().add(CALL_INT_METHOD_V) }.cast_mut();
+    let ours = intercept as CallIntMethodV as *const c_void;
+    let current = unsafe { slot.read() };
+
+    TARGET.store(target, Ordering::Release);
+
+    if current == ours {
+        return true;
+    }
+
+    ORIGINAL.store(current.cast_mut(), Ordering::Release);
+    write(slot, ours)
+}
+
+unsafe extern "C" fn intercept(env: *mut c_void, object: Object, method: Method, args: Raw) -> i32 {
+    if !method.is_null() && method == TARGET.load(Ordering::Acquire) {
+        return transport::request(Env::new(env), object, unsafe { Args::new(args) });
+    }
+
+    let original = unsafe { mem::transmute::<*mut c_void, CallIntMethodV>(ORIGINAL.load(Ordering::Acquire)) };
+    unsafe { original(env, object, method, args) }
+}
+
+fn write(slot: *mut *const c_void, value: *const c_void) -> bool {
+    let Ok(page) = usize::try_from(unsafe { sysconf(_SC_PAGESIZE) }) else {
+        log::error("offline: the page size could not be read");
+        return false;
+    };
+    let start = (slot as usize & !(page - 1)) as *mut c_void;
+
+    let Some(protection) = protection(slot as usize) else {
+        log::error("offline: the JNI function table is not in any mapping");
+        return false;
+    };
+
+    if unsafe { mprotect(start, page, PROT_READ | PROT_WRITE) } != 0 {
+        log::error("offline: the JNI function table could not be made writable");
+        return false;
+    }
+
+    unsafe { slot.write_volatile(value) };
+
+    if unsafe { mprotect(start, page, protection) } != 0 {
+        log::warn("offline: the JNI function table's protection could not be restored");
+    }
+
+    true
+}
+
+fn protection(addr: usize) -> Option<i32> {
+    let maps = fs::read_to_string("/proc/self/maps").ok()?;
+
+    maps.lines().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        let (start, end) = fields.next()?.split_once('-')?;
+        let range = usize::from_str_radix(start, 16).ok()?..usize::from_str_radix(end, 16).ok()?;
+        let flags = fields.next()?.as_bytes();
+
+        range.contains(&addr).then(|| {
+            [(b'r', PROT_READ), (b'w', PROT_WRITE), (b'x', PROT_EXEC)]
+                .iter()
+                .zip(flags)
+                .filter(|&(&(wanted, _), &flag)| wanted == flag)
+                .fold(0, |all, (&(_, bit), _)| all | bit)
+        })
+    })
+}

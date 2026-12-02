@@ -1,7 +1,9 @@
 use std::{
     ffi::{CStr, c_int, c_void},
     fmt::Write,
-    mem, slice,
+    mem,
+    ptr::NonNull,
+    slice,
 };
 
 use libc::{PT_LOAD, PT_NOTE, RTLD_NOLOAD, RTLD_NOW, dl_iterate_phdr, dl_phdr_info, dlerror, dlopen, dlsym};
@@ -21,7 +23,7 @@ pub enum Next {
     Return(i32),
 }
 
-pub fn load(patch: &Patch, install: impl FnOnce(&Build) -> bool) -> Next {
+pub fn load(patch: &Patch, vm: *mut c_void, install: impl FnOnce(&Build, *mut c_void) -> bool) -> Next {
     let name = patch.name;
     let handle = unsafe { dlopen(ORIGINAL.as_ptr(), RTLD_NOW | RTLD_NOLOAD) };
 
@@ -37,7 +39,7 @@ pub fn load(patch: &Patch, install: impl FnOnce(&Build) -> bool) -> Next {
     let ready = match (build, id.as_deref()) {
         (Some(build), _) => {
             let label = format!("build {} ({} {})", build.id, build.region.code(), build.version);
-            let installed = install(build);
+            let installed = install(build, vm);
 
             if installed {
                 log::info(&format!("{name}: {label}, installed"));
@@ -74,6 +76,16 @@ pub fn load(patch: &Patch, install: impl FnOnce(&Build) -> bool) -> Next {
     }
 
     Next::Forward(unsafe { mem::transmute::<*mut c_void, OnLoad>(entry) })
+}
+
+pub fn original(symbol: &CStr) -> Option<NonNull<c_void>> {
+    let handle = unsafe { dlopen(ORIGINAL.as_ptr(), RTLD_NOW | RTLD_NOLOAD) };
+
+    if handle.is_null() {
+        return None;
+    }
+
+    NonNull::new(unsafe { dlsym(handle, symbol.as_ptr()) })
 }
 
 fn last_error() -> String {

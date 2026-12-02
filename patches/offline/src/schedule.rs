@@ -1,0 +1,554 @@
+use std::{collections::VecDeque, fmt::Write};
+
+use super::{
+    calendar::{self, EPOCH, Now, SWITCH},
+    catalog::{Bundle, Catalog, Kind, Window, catalog},
+    overrides::{Content, Entry, Overrides},
+    random::Stream,
+};
+
+const VERSION: &str = "150700\t999999\t0";
+const GATE: &str = "999999\t999999\t0";
+const NO_GACHA: &str = "This mod does not support the gacha system.";
+const LOOKAHEAD: i64 = 30;
+const HORIZON: i64 = 14;
+const ENDLESS: i64 = 365;
+const SLOTS: usize = 3;
+const LEGEND_SLOT: usize = 4;
+const PLATINUM_SLOT: usize = 5;
+const RARE: u32 = 1;
+const CAPSULE: u32 = 4;
+const PRICE: u32 = 150;
+const DURATIONS: [i64; 4] = [3, 4, 5, 7];
+const BASE_DROUGHT: i64 = 60;
+const SPECIAL_DROUGHT: i64 = 150;
+const COLLAB_DAYS: i64 = 14;
+const COLLAB_EVERY: i64 = 7;
+const COLLAB_START: usize = 400;
+const COLLAB_STEP: usize = 200;
+const COLLAB_REST: usize = 5;
+const EVENT_EVERY: i64 = 7;
+const EVENT_PICKS: usize = 2;
+const EVENT_DROUGHT: i64 = 90;
+const PERIOD_DEFAULT: i64 = 120;
+const ROTATE_MINUTES: i64 = 240;
+const RAINY: &str = "rainy-season";
+const SEASONS: &[(&str, u32, u32)] = &[
+    ("lunar-new-year", 125, 215),
+    ("spring", 310, 331),
+    ("easter", 401, 420),
+    (RAINY, 527, 610),
+    ("june-bride", 701, 721),
+    ("summer", 801, 915),
+    ("halloween", 1020, 1115),
+    ("christmas", 1201, 1226),
+];
+
+pub(crate) struct Files {
+    pub(crate) sale: String,
+    pub(crate) gatya: String,
+    pub(crate) item: String,
+}
+
+#[derive(Clone, Copy)]
+struct Run {
+    start: i64,
+    end: i64,
+}
+
+struct CollabRun {
+    run: Run,
+    name: &'static str,
+}
+
+struct Spans(Vec<(&'static str, u32, u32)>);
+
+#[derive(Clone, Copy)]
+struct Shown {
+    set: u32,
+    rates: [u32; 5],
+    run: Run,
+}
+
+pub(crate) fn generate(now: Now, overrides: &Overrides) -> Files {
+    let now = Now { day: if now.hhmm < SWITCH { now.day - 1 } else { now.day }, ..now };
+    let catalog = catalog();
+    let until = now.day + LOOKAHEAD;
+    let collabs = if overrides.banners.is_some() || overrides.events.is_some() { Vec::new() } else { collab_runs(&collab_names(catalog), until) };
+    let spans = season_spans(catalog);
+
+    Files { sale: sale(catalog, now, &collabs, &spans, overrides), gatya: gatya(catalog, now, &collabs, &spans, overrides), item: wrap(String::new()) }
+}
+
+fn active(entries: &[Entry], day: i64) -> impl Iterator<Item = (&Content, Run)> {
+    entries.iter().filter_map(move |entry| entry.when.run(day).map(|(start, end)| (&entry.content, Run { start, end })))
+}
+
+fn file_slots(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, entries: &[Entry]) -> Vec<(usize, Shown)> {
+    let mut chosen: Vec<(usize, Shown)> = active(entries, now.day)
+        .filter_map(|(content, run)| match content {
+            Content::Banner { slot, set, rates } => Some((*slot, Shown { set: *set, rates: *rates, run })),
+            _ => None,
+        })
+        .collect();
+
+    let mut seasonal = overrides(catalog, collabs, spans, now.day).into_iter();
+    for slot in (0..SLOTS).rev() {
+        if !chosen.iter().any(|(taken, _)| *taken == slot)
+            && let Some(shown) = seasonal.next()
+        {
+            chosen.push((slot, shown));
+        }
+    }
+
+    chosen
+}
+
+fn wrap(rows: String) -> String {
+    format!("[start]\n{rows}[end]")
+}
+
+fn collab_names(catalog: &Catalog) -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = catalog
+        .banners
+        .iter()
+        .map(|banner| banner.kind)
+        .chain(catalog.capsules.iter().map(|capsule| capsule.kind))
+        .chain(catalog.logins.iter().map(|login| login.kind))
+        .chain(catalog.bundles.iter().map(|bundle| bundle.kind))
+        .filter_map(|kind| match kind {
+            Kind::Collab(name) => Some(name),
+            _ => None,
+        })
+        .chain(catalog.collabs.iter().map(|collab| collab.name))
+        .collect();
+
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
+fn collab_runs(names: &[&'static str], until: i64) -> Vec<CollabRun> {
+    let mut stream = Stream::new("collab");
+    let mut chance = COLLAB_START;
+    let mut recent: VecDeque<&'static str> = VecDeque::new();
+    let mut runs: Vec<CollabRun> = Vec::new();
+    let mut day = EPOCH;
+
+    while day <= until {
+        if runs.last().is_none_or(|last| day >= last.run.end) {
+            if stream.below(10_000) < chance {
+                let eligible: Vec<&'static str> = names.iter().copied().filter(|name| !recent.contains(name)).collect();
+                if let Some(&name) = eligible.get(stream.below(eligible.len())) {
+                    runs.push(CollabRun { run: Run { start: day, end: day + COLLAB_DAYS }, name });
+                    recent.push_back(name);
+                    if recent.len() > COLLAB_REST {
+                        recent.pop_front();
+                    }
+                }
+                chance = COLLAB_START;
+            } else {
+                chance += COLLAB_STEP;
+            }
+        }
+        day += COLLAB_EVERY;
+    }
+
+    runs
+}
+
+fn collab_at(collabs: &[CollabRun], day: i64) -> Option<&CollabRun> {
+    collabs.iter().find(|collab| collab.run.start <= day && day < collab.run.end)
+}
+
+fn season_spans(catalog: &Catalog) -> Spans {
+    let mut spans: Vec<(&'static str, u32, u32)> = SEASONS.to_vec();
+
+    for bundle in &catalog.bundles {
+        if let Kind::Season(name) = bundle.kind
+            && name != RAINY
+        {
+            let start = bundle.windows.iter().map(|window| calendar::month_day(window.start)).min();
+            let end = bundle.windows.iter().map(|window| calendar::month_day(window.end)).max();
+            if let (Some(start), Some(end)) = (start, end) {
+                match spans.iter_mut().find(|(season, _, _)| *season == name) {
+                    Some(span) => *span = (name, span.1.min(start), span.2.max(end)),
+                    None => spans.push((name, start, end)),
+                }
+            }
+        }
+    }
+
+    Spans(spans)
+}
+
+impl Spans {
+    fn run(&self, name: &str, day: i64) -> Option<Run> {
+        let &(_, start, end) = self.0.iter().find(|(season, _, _)| *season == name)?;
+        let year = calendar::year(day);
+
+        [year - 1, year].into_iter().find_map(|first| {
+            let from = calendar::days_from_civil(first, start / 100, start % 100);
+            let to_year = if end < start { first + 1 } else { first };
+            let to = calendar::days_from_civil(to_year, end / 100, end % 100) + 1;
+            (from <= day && day < to).then_some(Run { start: from, end: to })
+        })
+    }
+}
+
+fn overrides(catalog: &Catalog, collabs: &[CollabRun], spans: &Spans, day: i64) -> Vec<Shown> {
+    let collab = collab_at(collabs, day);
+    let mut shown: Vec<Shown> = catalog
+        .banners
+        .iter()
+        .filter_map(|banner| match (banner.kind, collab) {
+            (Kind::Collab(name), Some(active)) if name == active.name => Some(Shown { set: banner.set, rates: banner.rates, run: active.run }),
+            _ => None,
+        })
+        .collect();
+
+    shown.extend(catalog.banners.iter().filter_map(|banner| match banner.kind {
+        Kind::Season(name) => spans.run(name, day).map(|run| Shown { set: banner.set, rates: banner.rates, run }),
+        _ => None,
+    }));
+
+    shown.truncate(SLOTS);
+    shown
+}
+
+fn slots(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans) -> Vec<Shown> {
+    let banners = &catalog.banners;
+    let mut stream = Stream::new("banner");
+    let mut last_seen = vec![EPOCH; banners.len()];
+    let mut running: [Option<(usize, Shown)>; SLOTS] = [None; SLOTS];
+    let mut today: Vec<(Shown, bool)> = Vec::new();
+    let mut ahead: Vec<usize> = Vec::new();
+
+    for day in EPOCH..=now.day + LOOKAHEAD {
+        let over = overrides(catalog, collabs, spans, day);
+        let free = SLOTS - over.len();
+
+        for slot in 0..SLOTS {
+            if slot >= free {
+                running[slot] = None;
+                continue;
+            }
+            if running[slot].is_none_or(|(_, shown)| shown.run.end <= day) && day <= now.day {
+                let busy: Vec<usize> = running.iter().flatten().map(|(index, _)| *index).collect();
+                let index = pick(catalog, &mut stream, day, &last_seen, &busy);
+                let banner = &banners[index];
+                let length = DURATIONS[stream.below(DURATIONS.len())];
+                let set = match banner.alternate {
+                    Some(alternate) if stream.below(2) == 1 => alternate,
+                    _ => banner.set,
+                };
+                last_seen[index] = day;
+                running[slot] = Some((index, Shown { set, rates: banner.rates, run: Run { start: day, end: day + length } }));
+            }
+        }
+
+        if day == now.day {
+            today = (0..SLOTS)
+                .filter_map(|slot| match running[slot] {
+                    Some((_, shown)) if slot < free => Some((shown, true)),
+                    _ => over.get(SLOTS - 1 - slot).map(|&shown| (shown, false)),
+                })
+                .collect();
+        }
+        if day > now.day {
+            ahead.push(free);
+        }
+    }
+
+    for (slot, (shown, regular)) in today.iter_mut().enumerate() {
+        if let Some(offset) = ahead.iter().position(|&free| slot >= free)
+            && *regular
+        {
+            shown.run.end = shown.run.end.min(now.day + 1 + offset as i64);
+        }
+    }
+
+    today.into_iter().map(|(shown, _)| shown).collect()
+}
+
+fn pick(catalog: &Catalog, stream: &mut Stream, day: i64, last_seen: &[i64], busy: &[usize]) -> usize {
+    let roll = stream.below(100);
+    let wanted = match roll {
+        0..85 => Kind::Base,
+        85..95 => Kind::Event,
+        _ => Kind::Fest,
+    };
+    let candidates = |kind: Kind| -> Vec<usize> { (0..catalog.banners.len()).filter(|index| catalog.banners[*index].kind == kind && !busy.contains(index)).collect() };
+    let mut pool = candidates(wanted);
+    let drought = if wanted == Kind::Base { BASE_DROUGHT } else { SPECIAL_DROUGHT };
+
+    if pool.is_empty() {
+        pool = candidates(Kind::Base);
+    }
+
+    let random = pool.get(stream.below(pool.len())).copied().unwrap_or(0);
+    let oldest = pool.iter().copied().min_by_key(|&index| last_seen[index]);
+
+    match oldest {
+        Some(oldest) if day - last_seen[oldest] >= drought => oldest,
+        _ => random,
+    }
+}
+
+fn gatya(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file: &Overrides) -> String {
+    let endless = calendar::stamp(now.day + ENDLESS);
+    let mut rows = String::new();
+
+    for tail in &catalog.gatya {
+        let _ = writeln!(rows, "20200101\t0\t{endless}\t{SWITCH}\t{tail}");
+    }
+
+    let forever = Run { start: calendar::day_of_stamp(20_200_101), end: now.day + ENDLESS };
+    for banner in catalog.banners.iter().filter(|banner| banner.kind == Kind::Permanent) {
+        let slot = if banner.rates[4] > 0 { LEGEND_SLOT } else { PLATINUM_SLOT };
+        gatya_row(&mut rows, Row { kind: RARE, slot, shown: Shown { set: banner.set, rates: banner.rates, run: forever }, price: 0, version: VERSION, message: "" });
+    }
+
+    let running = match &file.banners {
+        Some(entries) => file_slots(catalog, now, collabs, spans, entries),
+        None => slots(catalog, now, collabs, spans).into_iter().enumerate().collect(),
+    };
+    for (slot, shown) in running {
+        gatya_row(&mut rows, Row { kind: RARE, slot, shown, price: PRICE, version: VERSION, message: "" });
+    }
+
+    if let Some(entries) = &file.banners {
+        for (content, run) in active(entries, now.day) {
+            match content {
+                Content::NoGacha => gatya_row(&mut rows, Row { kind: RARE, slot: 0, shown: Shown { set: 0, rates: [0, 10_000, 0, 0, 0], run }, price: PRICE, version: GATE, message: NO_GACHA }),
+                Content::Capsule { position, set, rates } => gatya_row(&mut rows, Row { kind: CAPSULE, slot: *position, shown: Shown { set: *set, rates: *rates, run }, price: 0, version: VERSION, message: "" }),
+                _ => {}
+            }
+        }
+    }
+
+    let collab = collab_at(collabs, now.day);
+    let mut position = file
+        .banners
+        .iter()
+        .flat_map(|entries| active(entries, now.day))
+        .filter_map(|(content, _)| match content {
+            Content::Capsule { position, .. } => Some(position + 1),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
+    for capsule in &catalog.capsules {
+        let run = match capsule.kind {
+            Kind::Season(name) => spans.run(name, now.day),
+            Kind::Collab(name) => collab.filter(|active| active.name == name).map(|active| active.run),
+            _ => None,
+        };
+        if let Some(run) = run {
+            for &set in &capsule.sets {
+                gatya_row(&mut rows, Row { kind: CAPSULE, slot: position, shown: Shown { set, rates: capsule.rates, run }, price: 0, version: VERSION, message: "" });
+                position += 1;
+            }
+        }
+    }
+
+    wrap(rows)
+}
+
+struct Row {
+    kind: u32,
+    slot: usize,
+    shown: Shown,
+    price: u32,
+    version: &'static str,
+    message: &'static str,
+}
+
+fn gatya_row(rows: &mut String, row: Row) {
+    let texts = if row.kind == CAPSULE { "\t\t" } else { "" };
+    let _ = write!(rows, "{}\t{SWITCH}\t{}\t{SWITCH}\t{}\t0\t{}\t{}", calendar::stamp(row.shown.run.start), calendar::stamp(row.shown.run.end), row.version, row.kind, row.slot + 1);
+
+    for _ in 0..row.slot {
+        let _ = write!(rows, "\t-1{}\t{texts}", "\t0".repeat(13));
+    }
+
+    let _ = write!(rows, "\t{}\t{}\t0\t0", row.shown.set, row.price);
+    for rate in row.shown.rates {
+        let _ = write!(rows, "\t{rate}\t0");
+    }
+    let _ = writeln!(rows, "\t{}{texts}", row.message);
+}
+
+fn sale(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file: &Overrides) -> String {
+    let endless = calendar::stamp(now.day + ENDLESS);
+    let view = Run { start: now.day - 1, end: now.day + HORIZON };
+    let mut rows = String::new();
+
+    for tail in &catalog.recurring {
+        let _ = writeln!(rows, "20200101\t0\t{endless}\t{SWITCH}\t{tail}");
+    }
+
+    for bundle in &catalog.bundles {
+        for window in occurrences(bundle, spans, view) {
+            sale_row(&mut rows, window, bundle.tail);
+        }
+    }
+
+    let collab = collab_at(collabs, now.day);
+    let generated_logins = if file.logins.is_some() { &[][..] } else { &catalog.logins[..] };
+    for login in generated_logins {
+        let run = match login.kind {
+            Kind::Season(name) => spans.run(name, now.day),
+            Kind::Collab(name) => collab.filter(|active| active.name == name).map(|active| active.run),
+            _ => None,
+        };
+        if let Some(run) = run {
+            sale_row(&mut rows, Window { start: run.start, start_time: SWITCH, end: run.end, end_time: SWITCH }, &ids(&[login.id]));
+        }
+    }
+
+    if let Some(entries) = &file.logins {
+        for (content, run) in active(entries, now.day) {
+            if let Content::Login(id) = content {
+                sale_row(&mut rows, Window { start: run.start, start_time: SWITCH, end: run.end, end_time: SWITCH }, &ids(&[*id]));
+            }
+        }
+    }
+
+    match &file.events {
+        Some(entries) => {
+            for (content, run) in active(entries, now.day) {
+                if let Content::Ids(list) = content {
+                    sale_row(&mut rows, Window { start: run.start, start_time: SWITCH, end: run.end, end_time: SWITCH }, &ids(list));
+                }
+            }
+        }
+        None => {
+            for window in random_events(catalog, view) {
+                sale_row(&mut rows, window.0, window.1);
+            }
+        }
+    }
+
+    for collab in collabs.iter().filter(|collab| collab.run.start < view.end && view.start < collab.run.end) {
+        let window = Window { start: collab.run.start, start_time: SWITCH, end: collab.run.end, end_time: SWITCH };
+        for bundle in catalog.bundles.iter().filter(|bundle| bundle.kind == Kind::Collab(collab.name)) {
+            sale_row(&mut rows, window, bundle.tail);
+        }
+        for maps in catalog.collabs.iter().filter(|maps| maps.name == collab.name) {
+            if !maps.steady.is_empty() {
+                sale_row(&mut rows, window, &ids(&maps.steady));
+            }
+            rotation(&mut rows, now, collab.run, &maps.rotate);
+        }
+    }
+
+    wrap(rows)
+}
+
+fn ids(ids: &[u32]) -> String {
+    let mut tail = format!("{VERSION}\t0\t{}", ids.len());
+    for id in ids {
+        let _ = write!(tail, "\t{id}");
+    }
+    tail
+}
+
+fn sale_row(rows: &mut String, window: Window, tail: &str) {
+    let _ = writeln!(rows, "{}\t{}\t{}\t{}\t{tail}", calendar::stamp(window.start), window.start_time, calendar::stamp(window.end), window.end_time);
+}
+
+fn rotation(rows: &mut String, now: Now, run: Run, maps: &[u32]) {
+    if maps.is_empty() {
+        return;
+    }
+
+    let switch = i64::from(SWITCH / 100) * 60 + i64::from(SWITCH % 100);
+    let first = run.start * 1440 + switch;
+    let last = run.end * 1440 + switch;
+    let from = (now.day - 1) * 1440;
+    let to = (now.day + 2) * 1440;
+    let mut turn = 0;
+    let mut start = first;
+
+    while start < last {
+        let end = (start + ROTATE_MINUTES).min(last);
+        if start < to && from < end {
+            let window = Window { start: start.div_euclid(1440), start_time: clock(start), end: end.div_euclid(1440), end_time: clock(end) };
+            sale_row(rows, window, &ids(&[maps[turn % maps.len()]]));
+        }
+        start = end;
+        turn += 1;
+    }
+}
+
+fn clock(minutes: i64) -> u32 {
+    let of_day = minutes.rem_euclid(1440);
+    (of_day / 60 * 100 + of_day % 60) as u32
+}
+
+fn occurrences(bundle: &Bundle, spans: &Spans, view: Run) -> Vec<Window> {
+    let Some(first) = bundle.windows.first().copied() else {
+        return Vec::new();
+    };
+
+    let candidates: Vec<Window> = match bundle.kind {
+        Kind::Season(RAINY) => (-1..=1)
+            .filter_map(|shift| spans.run(RAINY, view.start + shift * 365).map(|run| Window { start: run.start, start_time: SWITCH, end: run.end, end_time: SWITCH }))
+            .collect(),
+        Kind::Yearly | Kind::Season(_) => {
+            let year = calendar::year(view.start);
+            bundle.windows.iter().flat_map(|window| (year - 1..=year + 1).map(move |target| shifted(*window, target))).collect()
+        }
+        Kind::Periodic => {
+            let period = bundle.windows.get(1).map_or(PERIOD_DEFAULT, |second| ((second.start - first.start) / 7 * 7).max(28));
+            let k_from = (view.start - first.end).div_euclid(period);
+            let k_to = (view.end - first.start).div_euclid(period) + 1;
+            (k_from..=k_to)
+                .map(|k| Window { start: first.start + k * period, end: first.end + k * period, ..first })
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+
+    candidates.into_iter().filter(|window| window.start < view.end && view.start < window.end).collect()
+}
+
+fn shifted(window: Window, target: i64) -> Window {
+    let offset = target - calendar::year(window.start);
+    let move_by = |day: i64| {
+        let (year, month, date) = calendar::civil_from_days(day);
+        calendar::days_from_civil(year + offset, month, if month == 2 { date.min(28) } else { date })
+    };
+
+    Window { start: move_by(window.start), end: move_by(window.end), ..window }
+}
+
+fn random_events(catalog: &Catalog, view: Run) -> Vec<(Window, &'static str)> {
+    let pool: Vec<&Bundle> = catalog.bundles.iter().filter(|bundle| bundle.kind == Kind::Event).collect();
+    let mut stream = Stream::new("events");
+    let mut last_seen = vec![EPOCH; pool.len()];
+    let mut out = Vec::new();
+    let mut day = EPOCH;
+
+    while day < view.end && !pool.is_empty() {
+        let mut chosen: Vec<usize> = Vec::new();
+        for _ in 0..EVENT_PICKS.min(pool.len()) {
+            let open: Vec<usize> = (0..pool.len()).filter(|index| !chosen.contains(index)).collect();
+            let random = open.get(stream.below(open.len())).copied().unwrap_or(0);
+            let oldest = open.iter().copied().min_by_key(|&index| last_seen[index]).unwrap_or(random);
+            let index = if day - last_seen[oldest] >= EVENT_DROUGHT { oldest } else { random };
+            chosen.push(index);
+            last_seen[index] = day;
+
+            let length = pool[index].windows.first().map_or(EVENT_EVERY, |window| (window.end - window.start).clamp(3, 14));
+            let window = Window { start: day, start_time: SWITCH, end: day + length, end_time: SWITCH };
+            if window.start < view.end && view.start < window.end {
+                out.push((window, pool[index].tail));
+            }
+        }
+        day += EVENT_EVERY;
+    }
+
+    out
+}

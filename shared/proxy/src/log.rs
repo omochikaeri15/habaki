@@ -10,15 +10,15 @@ const INFO: c_int = 4;
 const WARN: c_int = 5;
 const ERROR: c_int = 6;
 
-pub(crate) fn info(text: &str) {
+pub fn info(text: &str) {
     write(INFO, text);
 }
 
-pub(crate) fn warn(text: &str) {
+pub fn warn(text: &str) {
     write(WARN, text);
 }
 
-pub(crate) fn error(text: &str) {
+pub fn error(text: &str) {
     write(ERROR, text);
 }
 

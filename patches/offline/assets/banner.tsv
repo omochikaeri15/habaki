@@ -1,0 +1,5 @@
+# repeat	when	type	slot	set	rates
+always	-	banner	0	986
+always	-	banner	1	1068
+weekly	sat,sun	banner	2	1085	0,6470,2600,900,30
+yearly	0801-0915	capsule	0	52

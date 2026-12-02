@@ -7,7 +7,7 @@ pub enum Region {
 }
 
 impl Region {
-    pub const fn code(self) -> &'static str {
+    pub(crate) const fn code(self) -> &'static str {
         match self {
             Self::Jp => "jp",
             Self::En => "en",
@@ -33,8 +33,46 @@ impl Build {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Permission {
+    Add(&'static str),
+    Remove(&'static str),
+}
+
+impl Permission {
+    pub(crate) const fn action(self) -> &'static str {
+        match self {
+            Self::Add(_) => "add",
+            Self::Remove(_) => "remove",
+        }
+    }
+
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Add(name) | Self::Remove(name) => name,
+        }
+    }
+}
+
+pub struct File {
+    pub name: &'static str,
+    pub content: &'static [u8],
+}
+
+pub struct Edit {
+    pub file: &'static str,
+    pub key: &'static str,
+    pub column: u32,
+    pub value: &'static str,
+}
+
 pub struct Patch {
     pub name: &'static str,
     pub required: bool,
+    pub permissions: &'static [Permission],
+    pub downloads: bool,
+    pub files: &'static [File],
+    pub edits: &'static [Edit],
+    pub assets: &'static [&'static str],
     pub builds: &'static [Build],
 }

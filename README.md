@@ -1,9 +1,9 @@
 # Habaki
 Patches for a tower-defense cat game.
 
-Each crate in this repository is a single patch, built into a native library for `arm64` and `x86_64` architectures.
+Each crate in `patches/` is a single patch, built into a native library for `arm64` and `x86_64` architectures.
 
-See each individual patch's `README.md` for details on that patch.
+See each individual patch's `README.md` for details on that patch. For easy compilation commands, read `xtask/COMMANDS.md`.
 
 ## Legal
 > These patches are not affiliated with, endorsed by, or sponsored by PONOS Corp. This project is for educational purposes only. Assets are copyright PONOS Corp. Please support the official release.
