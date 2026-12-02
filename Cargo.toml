@@ -1,6 +1,8 @@
 [workspace]
 members = [
-    "crates/*",
+    "patches/*",
+    "shared/*",
+    "xtask",
 ]
 resolver = "3"
 

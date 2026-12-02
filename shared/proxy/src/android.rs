@@ -1,0 +1,141 @@
+use std::{
+    ffi::{CStr, c_int, c_void},
+    fmt::Write,
+    mem, slice,
+};
+
+use libc::{PT_LOAD, PT_NOTE, RTLD_NOLOAD, RTLD_NOW, dl_iterate_phdr, dl_phdr_info, dlerror, dlopen, dlsym};
+
+use super::{Build, Patch, log};
+
+const ORIGINAL: &CStr = c"libponos-lib.so";
+const ENTRY: &CStr = c"JNI_OnLoad";
+const JNI_ERR: i32 = -1;
+const JNI_VERSION_1_6: i32 = 0x0001_0006;
+const NT_GNU_BUILD_ID: usize = 3;
+
+pub type OnLoad = unsafe extern "C" fn(*mut c_void, *mut c_void) -> i32;
+
+pub enum Next {
+    Forward(OnLoad),
+    Return(i32),
+}
+
+pub fn load(patch: &Patch, install: impl FnOnce(&Build) -> bool) -> Next {
+    let name = patch.name;
+    let handle = unsafe { dlopen(ORIGINAL.as_ptr(), RTLD_NOW | RTLD_NOLOAD) };
+
+    if handle.is_null() {
+        log::error(&format!("{name}: the game library is not loaded: {}", last_error()));
+        return Next::Return(JNI_ERR);
+    }
+
+    let entry = unsafe { dlsym(handle, ENTRY.as_ptr()) };
+    let id = (!entry.is_null()).then(|| build_id(entry as usize)).flatten();
+    let build = id.as_deref().and_then(|id| patch.builds.iter().find(|build| build.matches(id)));
+
+    let ready = match (build, id.as_deref()) {
+        (Some(build), _) => {
+            let label = format!("build {} ({} {})", build.id, build.region.code(), build.version);
+            let installed = install(build);
+
+            if installed {
+                log::info(&format!("{name}: {label}, installed"));
+            } else {
+                log::error(&format!("{name}: {label}, installing failed"));
+            }
+
+            installed
+        }
+        (None, Some(id)) => {
+            let text = format!("{name}: build {} is not supported", hex(id));
+
+            if patch.required {
+                log::error(&text);
+            } else {
+                log::warn(&format!("{text}, the game runs without the patch"));
+            }
+
+            false
+        }
+        (None, None) => {
+            log::error(&format!("{name}: the game library's build ID could not be read"));
+            false
+        }
+    };
+
+    if !ready && patch.required {
+        log::error(&format!("{name}: the patch is required, so the game stops here"));
+        return Next::Return(JNI_ERR);
+    }
+
+    if entry.is_null() {
+        return Next::Return(JNI_VERSION_1_6);
+    }
+
+    Next::Forward(unsafe { mem::transmute::<*mut c_void, OnLoad>(entry) })
+}
+
+fn last_error() -> String {
+    let text = unsafe { dlerror() };
+
+    if text.is_null() { String::new() } else { unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned() }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut text, byte| {
+        let _ = write!(text, "{byte:02x}");
+        text
+    })
+}
+
+struct Search {
+    addr: usize,
+    id: Option<Vec<u8>>,
+}
+
+fn build_id(addr: usize) -> Option<Vec<u8>> {
+    let mut search = Search { addr, id: None };
+    unsafe { dl_iterate_phdr(Some(visit), (&raw mut search).cast()) };
+    search.id
+}
+
+unsafe extern "C" fn visit(info: *mut dl_phdr_info, _: usize, data: *mut c_void) -> c_int {
+    let (info, search) = unsafe { (&*info, &mut *data.cast::<Search>()) };
+    let base = info.dlpi_addr as usize;
+    let headers = unsafe { slice::from_raw_parts(info.dlpi_phdr, usize::from(info.dlpi_phnum)) };
+
+    let inside = headers
+        .iter()
+        .any(|header| header.p_type == PT_LOAD && (base + header.p_vaddr as usize..base + (header.p_vaddr + header.p_memsz) as usize).contains(&search.addr));
+
+    if !inside {
+        return 0;
+    }
+
+    search.id = headers.iter().filter(|header| header.p_type == PT_NOTE).find_map(|header| {
+        let notes = unsafe { slice::from_raw_parts((base + header.p_vaddr as usize) as *const u8, header.p_memsz as usize) };
+        gnu_build_id(notes).map(<[u8]>::to_vec)
+    });
+
+    1
+}
+
+fn gnu_build_id(notes: &[u8]) -> Option<&[u8]> {
+    let mut at = 0;
+
+    while let Some(header) = notes.get(at..at + 12) {
+        let word = |i: usize| u32::from_ne_bytes([header[i], header[i + 1], header[i + 2], header[i + 3]]) as usize;
+        let (name_len, desc_len, kind) = (word(0), word(4), word(8));
+        let name = at + 12;
+        let desc = name + name_len.next_multiple_of(4);
+
+        if kind == NT_GNU_BUILD_ID && notes.get(name..name + name_len) == Some(b"GNU\0".as_slice()) {
+            return notes.get(desc..desc + desc_len);
+        }
+
+        at = desc + desc_len.next_multiple_of(4);
+    }
+
+    None
+}
