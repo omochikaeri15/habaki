@@ -1,0 +1,19 @@
+# Rust Build Artifacts
+/target/
+**/*.rs.bk
+.cargo/
+
+# Build Outputs
+/compiled/
+
+# IDE Settings
+.vscode/
+.idea/
+.zed/
+.gram/
+.tools/
+*.swp
+
+# OS Junk
+.DS_Store
+Thumbs.db
