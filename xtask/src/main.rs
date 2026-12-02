@@ -94,11 +94,12 @@ fn build(root: &Path, target_dir: &Path, bin: &Path, patch: &str, target: &Targe
     let bytes = fs::read(&built).unwrap_or_else(|err| fail(&format!("could not read {}: {err}", built.display())));
     let note = verify(&bytes, target).unwrap_or_else(|problem| fail(&format!("{patch} for {} is not a patch library: {problem}", target.abi)));
 
-    let out = root.join(OUTPUT).join(patch).join(target.abi);
-    fs::create_dir_all(&out).expect("Failed to create the output folder");
-    fs::write(out.join(INSTALLED_AS), &bytes).expect("Failed to write the patch library");
+    let folder = root.join(OUTPUT).join(patch);
+    let out = folder.join(format!("{}.so", target.abi));
+    fs::create_dir_all(&folder).expect("Failed to create the output folder");
+    fs::write(&out, &bytes).expect("Failed to write the patch library");
 
-    println!("> {}", out.join(INSTALLED_AS).display());
+    println!("> {}", out.display());
     for line in note.lines() {
         println!("    {line}");
     }
