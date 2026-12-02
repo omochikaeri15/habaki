@@ -15,7 +15,6 @@ proxy = { path = "../../shared/proxy" }
 
 [target.'cfg(target_os = "android")'.dependencies]
 libc = "0.2"
-rsa = { version = "0.9", features = ["sha2"] }
 
 [build-dependencies]
 link = { path = "../../shared/link" }

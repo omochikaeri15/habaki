@@ -1,12 +1,12 @@
 # Formats
 These files let a mod decide the offline schedule instead of leaving it to chance.
 
-Put them in a `DownloadLocal` mod. The patch reads `banner.tsv`, `event.tsv`, `login.tsv` and `club.tsv` when they are there, and makes the rest up on its own when they are not.
+Put them in a `DownloadLocal` mod. The patch reads `banner.tsv`, `event.tsv`, `mission.tsv`, `bonus.tsv`, `login.tsv` and `club.tsv` when they are there, and makes the rest up on its own when they are not.
 
 Each line is one entry. Columns are separated by tabs. Lines starting with `#` are notes and are skipped, and so are empty lines.
 
 ## When
-The first two columns of every line in `banner.tsv`, `event.tsv` and `login.tsv` say when it runs.
+The first two columns of every line in `banner.tsv`, `event.tsv`, `mission.tsv`, `bonus.tsv` and `login.tsv` say when it runs.
 
 | repeat | when | runs |
 |---|---|---|
@@ -33,11 +33,32 @@ Replaces the random banners and the random collabs. Seasonal banners and the two
   - Turns the gacha off while it runs, with "This mod does not support the gacha system."
 
 ## event.tsv
-Replaces the random events and the random collabs. The regular weekly, monthly and yearly events, the seasonal events and the periodic ones still run.
+Replaces the random events and the random collabs. The regular weekly, monthly and yearly events, the seasonal events and the periodic ones still run. Without the file, three to six random events run at once.
 
 `repeat` `when` `ids`
 
 - `ids` is one or more IDs separated by commas. Most are stage map IDs. They are switched on together.
+
+## mission.tsv
+Replaces the missions: the monthly and yearly mission sets the game normally repeats, and the random mission sets. Missions that belong to an event, a collab or a season stay with it.
+
+`repeat` `when` `ids`
+
+- `ids` is one or more mission IDs separated by commas, from the game's data: `9000` up for event missions, `17000` to `17008` for the monthly ones.
+
+## bonus.tsv
+Replaces Meow-nesday and the random bonuses. Without the file, Meow-nesday runs every Wednesday, half energy and treasure chance up come now and then, and half XP rarely.
+
+`repeat` `when` `bonus` `maps`
+
+- `bonus` is one of:
+  - `meownesday`: the Wednesday package, as the game runs it: half XP on one unit, half energy on its stages, treasure chance up on the story chapters.
+  - `energy`: half energy on `maps`.
+  - `xp`: half price on upgrades. Takes no `maps`.
+  - `treasure`: treasure chance up on `maps`.
+- `maps` is optional: stage map IDs separated by commas. `-1`, `-2` and `-3` stand for the Empire of Cats, Into the Future and Cats of the Cosmos chapters. Leave it out for the stages Meow-nesday uses.
+
+To have Meow-nesday on the 22nd as well, add a `monthly` `22-22` `meownesday` line. To never have it, leave it out.
 
 ## login.tsv
 Replaces the seasonal and collab login rewards.
@@ -51,10 +72,10 @@ Says whether the Officers' Club can be used.
 
 `allowed` `yes` or `no`
 
-- `yes`: the button that normally offers to buy the club turns it on and off instead.
-- `no`: that button shows "This mod does not support the officers club system." and the club stays off.
+- `yes`: the club's web pages turn it on and off instead of opening.
+- `no`: those pages show "This mod does not support the officers club system." and the club stays off.
 
 Without the file, the club is allowed.
 
 ## Examples
-`banner.tsv`, `event.tsv`, `login.tsv` and `club.tsv` beside this file show every form.
+`banner.tsv`, `event.tsv`, `mission.tsv`, `bonus.tsv`, `login.tsv` and `club.tsv` beside this file show every form.

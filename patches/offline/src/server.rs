@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::{calendar, club, overrides, schedule, sign};
+use super::{calendar, club, overrides, schedule};
 
 const ASSETS: &str = "nyanko-assets.ponosgames.com";
 const BACKUPS: &str = "nyanko-backups.ponosgames.com";
@@ -9,11 +9,11 @@ const CLUB: &str = "nyanko-club.ponosgames.com";
 const AUTH: &str = "nyanko-auth.ponosgames.com";
 const MANAGED_ITEMS: &str = "nyanko-managed-item.ponosgames.com";
 const ITEMS: &str = "nyanko-items.ponosgames.com";
-const SIGNATURE: &str = "Nyanko-Signature";
 const JSON: &str = "application/json";
 const TSV: &str = "text/tab-separated-values";
 const CODE_LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
 const INQUIRY_CODE: &str = "offline";
+const NO_NOTICES: &str = r#"{"notice":{"update":"2020-01-01 00:00:00","data":[]}}"#;
 
 pub(crate) struct Request {
     pub(crate) method: String,
@@ -56,9 +56,7 @@ fn service(host: &str, path: &str, nonce: &str) -> Answer {
 }
 
 fn signed(nonce: &str, payload: &str) -> Answer {
-    let body = format!(r#"{{"statusCode":1,"nonce":"{nonce}","payload":{payload}}}"#);
-
-    sign::signature(body.as_bytes()).map_or(Answer::Fail, |signature| Answer::Reply { code: 200, kind: JSON, headers: vec![(SIGNATURE, signature)], body: body.into_bytes() })
+    json(200, &format!(r#"{{"statusCode":1,"nonce":"{nonce}","payload":{payload}}}"#))
 }
 
 fn nonce(request: &Request, query: &str) -> Option<String> {
@@ -111,7 +109,7 @@ fn events(path: &str) -> Answer {
             Answer::Reply { code: 200, kind: TSV, headers: Vec::new(), body: body.into_bytes() }
         }
         "control.json" => json(200, &format!(r#"{{"timestamp":{}}}"#, now())),
-        "event.json" => json(200, "{}"),
+        "event.json" => json(200, NO_NOTICES),
         _ if file.starts_with("adcontrol") => json(200, r#"{"ad_control":[]}"#),
         _ => Answer::Fail,
     }

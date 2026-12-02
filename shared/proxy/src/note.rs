@@ -53,7 +53,7 @@ const fn text(out: &mut [u8], mut at: usize, patch: &Patch) -> usize {
     while i < patch.files.len() {
         let file = &patch.files[i];
         at = put(out, at, b"file ");
-        at = put(out, at, file.name.as_bytes());
+        at = put_word(out, at, file.name.as_bytes());
         at = put(out, at, b" ");
         at = put_base64(out, at, file.content);
         at = put(out, at, b"\n");
@@ -64,13 +64,13 @@ const fn text(out: &mut [u8], mut at: usize, patch: &Patch) -> usize {
     while i < patch.edits.len() {
         let edit = &patch.edits[i];
         at = put(out, at, b"edit ");
-        at = put(out, at, edit.file.as_bytes());
+        at = put_word(out, at, edit.file.as_bytes());
         at = put(out, at, b" ");
-        at = put(out, at, edit.key.as_bytes());
+        at = put_word(out, at, edit.key.as_bytes());
         at = put(out, at, b" ");
         at = put_number(out, at, edit.column);
         at = put(out, at, b" ");
-        at = put(out, at, edit.value.as_bytes());
+        at = put_word(out, at, edit.value.as_bytes());
         at = put(out, at, b"\n");
         i += 1;
     }
@@ -78,7 +78,7 @@ const fn text(out: &mut [u8], mut at: usize, patch: &Patch) -> usize {
     i = 0;
     while i < patch.assets.len() {
         at = put(out, at, b"asset ");
-        at = put(out, at, patch.assets[i].as_bytes());
+        at = put_word(out, at, patch.assets[i].as_bytes());
         at = put(out, at, b"\n");
         i += 1;
     }
@@ -126,7 +126,8 @@ const fn check(patch: &Patch) {
     i = 0;
     while i < patch.edits.len() {
         let edit = &patch.edits[i];
-        assert!(is_word(edit.file.as_bytes()) && is_word(edit.key.as_bytes()) && is_word(edit.value.as_bytes()), "an edit's file, key and value are one word each");
+        assert!(is_word(edit.file.as_bytes()), "an edit's file name is one word");
+        assert!(!edit.key.is_empty() && !edit.value.is_empty(), "an edit's key and value are not empty");
         i += 1;
     }
 
@@ -161,6 +162,23 @@ const fn put(out: &mut [u8], at: usize, bytes: &[u8]) -> usize {
     }
 
     at + bytes.len()
+}
+
+const fn put_word(out: &mut [u8], mut at: usize, bytes: &[u8]) -> usize {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+
+    let mut i = 0;
+    while i < bytes.len() {
+        let byte = bytes[i];
+        at = if byte == b'%' || byte <= b' ' || byte == 0x7f {
+            put(out, at, &[b'%', HEX[(byte >> 4) as usize], HEX[(byte & 15) as usize]])
+        } else {
+            put(out, at, &[byte])
+        };
+        i += 1;
+    }
+
+    at
 }
 
 const fn put_base64(out: &mut [u8], mut at: usize, bytes: &[u8]) -> usize {
@@ -308,7 +326,7 @@ mod tests {
         permissions: &[Permission::Remove("android.permission.INTERNET")],
         downloads: true,
         files: &[File { name: "key.pem", content: b"hello" }],
-        edits: &[Edit { file: "Table.tsv", key: "19", column: 2, value: "255" }],
+        edits: &[Edit { file: "Table.tsv", key: "19", column: 2, value: "255" }, Edit { file: "Text.tsv", key: "line", column: 1, value: "two words, 100%" }],
         assets: &["event.tsv"],
         builds: &[Build { id: "0a1b", region: Region::En, version: "15.7.0" }],
     };
@@ -317,8 +335,8 @@ mod tests {
     fn note_matches_format_1() {
         const N: usize = note_len(&PATCH);
         let Note(bytes): Note<N> = note(&PATCH);
-        // "hello" in base64 is aGVsbG8=, the column is written as a plain number
-        let text = b"format 1\nname Offline\nrequired true\npermission remove android.permission.INTERNET\nbundle downloads\nfile key.pem aGVsbG8=\nedit Table.tsv 19 2 255\nasset event.tsv\nbuild 0a1b en 15.7.0\n";
+        // "hello" in base64 is aGVsbG8=, the column is a plain number, spaces and percents in a word are percent-escaped
+        let text = b"format 1\nname Offline\nrequired true\npermission remove android.permission.INTERNET\nbundle downloads\nfile key.pem aGVsbG8=\nedit Table.tsv 19 2 255\nedit Text.tsv line 1 two%20words,%20100%25\nasset event.tsv\nbuild 0a1b en 15.7.0\n";
 
         // Elf_Nhdr, then the owner padded to 8, then the text padded to 4 with NULs
         assert_eq!(bytes[..12], [7, 0, 0, 0, text.len() as u8, 0, 0, 0, 1, 0, 0, 0]);

@@ -7,14 +7,15 @@ use std::{
         atomic::{AtomicI32, Ordering},
     },
     thread,
+    time::Instant,
 };
 
 use proxy::{Build, log};
 
 use super::{
     ads,
-    bundle::{self, Asset},
-    club,
+    bundle::{self, Payload, Unavailable},
+    club, consent, downloader, verify,
     jni::{Env, Method, Object, Shared, Value, Vm},
     server::{self, Answer, Request},
     table,
@@ -28,6 +29,7 @@ const FIRST_HANDLE: i32 = 0x4000_0000;
 const CHUNK: usize = 0x10000;
 const FRAME: i32 = 16;
 const EMPTY_HEADERS: &str = "{}";
+const REFUSED: &[u8] = br#"<?xml version="1.0" encoding="UTF-8"?><Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>"#;
 
 type NewResponse = unsafe extern "C" fn(*mut c_void, Object, i32, i32, Object, Object, Object, u8);
 type OnHeaders = unsafe extern "C" fn(*mut c_void, Object, i32, i32, Object, Object);
@@ -75,7 +77,10 @@ pub(crate) fn install(build: &Build, vm: *mut c_void) -> bool {
     };
 
     ads::resolve(env, game.activity.0);
+    consent::resolve(env, game.activity.0);
     club::install(build);
+    downloader::install(build);
+    verify::install(build);
 
     if GAME.set(game).is_err() {
         log::error("offline: installed twice");
@@ -121,7 +126,7 @@ pub(crate) fn request(env: Env, activity: Object, mut args: Args) -> i32 {
     let (method, url) = unsafe { (args.object(), args.object()) };
     let _timeout = unsafe { args.double() };
     let (headers, body, _cookies) = unsafe { (args.object(), args.object(), args.object()) };
-    let (direct, individual) = unsafe { (args.int() != 0, args.int() != 0) };
+    let (individual, direct) = unsafe { (args.int() != 0, args.int() != 0) };
 
     let request = Request {
         method: env.read_string(method).unwrap_or_default(),
@@ -178,6 +183,7 @@ pub extern "C" fn Java_jp_co_ponos_battlecats_MyActivity_appUpdateDraw(env: *mut
 
     drain(game, Env::new(env), class);
     ads::drain(Env::new(env));
+    consent::drain(Env::new(env), class);
     unsafe { (game.update_draw)(env, class) };
 }
 
@@ -216,12 +222,17 @@ fn deliver(game: &Game, env: Env, class: Object, item: Pending) {
     match &item.answer {
         Answer::Fail => fail(game, env, class, &item),
         Answer::Reply { code, kind, headers, body } => respond(game, env, class, &item, *code, (kind, headers), body),
-        Answer::Download { name, start } => match Asset::open(name, *start) {
-            Some(asset) => stream(game, env, class, &item, asset),
-            None => {
-                log::warn(&format!("offline: payload {name} is not bundled"));
-                fail(game, env, class, &item);
+        Answer::Download { name, start } => match Payload::open(name, *start) {
+            Ok(payload) => {
+                downloader::expect(payload.length);
+                stream(game, env, class, &item, payload);
             }
+            Err(Unavailable::Refused) => {
+                log::info(&format!("offline: payload {name} has no recipe, so the CDN refused it; answering 403"));
+                downloader::expect(REFUSED.len() as u64);
+                respond(game, env, class, &item, 403, ("application/xml", &[]), REFUSED);
+            }
+            Err(Unavailable::Broken) => fail(game, env, class, &item),
         },
     }
 
@@ -255,7 +266,7 @@ fn respond(game: &Game, env: Env, class: Object, item: &Pending, code: i32, (kin
     }
 }
 
-fn stream(game: &Game, env: Env, class: Object, item: &Pending, mut asset: Asset) {
+fn stream(game: &Game, env: Env, class: Object, item: &Pending, mut asset: Payload) {
     let remaining = asset.length - asset.start;
     let (code, headers) = match asset.start {
         0 => (200, format!(r#"{{"Content-Length":"{remaining}","Content-Type":"application/zip"}}"#)),
@@ -268,25 +279,35 @@ fn stream(game: &Game, env: Env, class: Object, item: &Pending, mut asset: Asset
     let headers = env.string(&headers);
     let mut chunk = vec![0; CHUNK];
 
+    let mut sent = 0u64;
+    let began = Instant::now();
+
     if !item.individual {
         let mut body = Vec::new();
         while let read @ 1.. = asset.read(&mut chunk) {
             body.extend_from_slice(&chunk[..read]);
         }
+        sent = body.len() as u64;
         let buffer = direct_buffer(game, env, &body);
         unsafe { (game.new_response)(env.raw(), class, item.handle, code, url, headers, buffer, 0) };
-        return;
+    } else {
+        unsafe { (game.on_headers)(env.raw(), class, item.handle, code, url, headers) };
+
+        while let read @ 1.. = asset.read(&mut chunk) {
+            sent += read as u64;
+            let buffer = direct_buffer(game, env, &chunk[..read]);
+            unsafe { (game.on_data)(env.raw(), class, item.handle, buffer) };
+            env.delete_local(buffer);
+        }
+
+        unsafe { (game.on_finish)(env.raw(), class, item.handle, 0) };
     }
 
-    unsafe { (game.on_headers)(env.raw(), class, item.handle, code, url, headers) };
-
-    while let read @ 1.. = asset.read(&mut chunk) {
-        let buffer = direct_buffer(game, env, &chunk[..read]);
-        unsafe { (game.on_data)(env.raw(), class, item.handle, buffer) };
-        env.delete_local(buffer);
+    if sent < remaining {
+        log::error(&format!("offline: {} stopped after {sent} of {remaining} bytes: the bundled store could not be read", item.url));
+    } else {
+        log::info(&format!("offline: streamed {} with {code}: {sent} bytes in {} ms", item.url, began.elapsed().as_millis()));
     }
-
-    unsafe { (game.on_finish)(env.raw(), class, item.handle, 0) };
 }
 
 fn direct_buffer(game: &Game, env: Env, bytes: &[u8]) -> Object {

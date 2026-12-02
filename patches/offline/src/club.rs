@@ -8,11 +8,10 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use libc::{Dl_info, dladdr};
 use proxy::{Build, log};
 
 use super::{
-    bundle,
+    bundle, image,
     jni::{Env, Object},
     table,
 };
@@ -128,7 +127,7 @@ pub(crate) fn install(build: &Build) {
         return;
     };
 
-    let Some(base) = base() else {
+    let Some(base) = image::base() else {
         log::warn("offline: the game library's base could not be found; the club button stays as it is");
         return;
     };
@@ -156,22 +155,14 @@ pub(crate) fn install(build: &Build) {
     }
 }
 
-fn base() -> Option<usize> {
-    let symbol = proxy::original(c"JNI_OnLoad")?;
-    let mut info: Dl_info = unsafe { mem::zeroed() };
-
-    (unsafe { dladdr(symbol.as_ptr(), &raw mut info) } != 0 && !info.dli_fbase.is_null()).then_some(info.dli_fbase as usize)
-}
-
 fn matches(base: usize, at: &Addresses) -> bool {
     let word = |offset: usize| unsafe { ((base + offset) as *const usize).read() };
-    let head = |offset: usize| unsafe { ((base + offset) as *const [u8; 16]).read() };
 
     word(at.join_slot) == base + at.join
         && word(at.noop + CALL_SLOT) == base + at.noop_call
         && word(at.dialog + CALL_SLOT) == base + at.dialog_call
-        && head(at.request) == at.request_head
-        && head(at.show_dialog) == at.show_dialog_head
+        && image::holds(base, at.request, &at.request_head)
+        && image::holds(base, at.show_dialog, &at.show_dialog_head)
 }
 
 unsafe extern "C" fn join(this: *mut c_void, button: *mut c_void, state: *const i32) {
@@ -190,6 +181,25 @@ unsafe extern "C" fn join(this: *mut c_void, button: *mut c_void, state: *const 
 
     toggle();
     refresh(game);
+}
+
+pub(crate) fn flip() {
+    let game = GAME.get();
+
+    if !allowed() {
+        match game {
+            Some(game) => notice(game),
+            None => log::warn("offline: the club is not allowed by this mod, and its dialog could not be shown"),
+        }
+        return;
+    }
+
+    toggle();
+
+    match game {
+        Some(game) => refresh(game),
+        None => log::warn("offline: the club state could not be refreshed; it shows after a restart"),
+    }
 }
 
 fn refresh(game: &Game) {

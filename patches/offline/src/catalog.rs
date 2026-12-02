@@ -11,6 +11,8 @@ const RECURRING: &str = include_str!("../data/recurring.tsv");
 const BUNDLES: &str = include_str!("../data/bundles.tsv");
 const GATYA: &str = include_str!("../data/gatya.tsv");
 const LOGINS: &str = include_str!("../data/logins.tsv");
+const MEOWNESDAY: &str = include_str!("../data/meownesday.tsv");
+const MISSIONS: &str = include_str!("../data/missions.tsv");
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -22,6 +24,7 @@ pub(crate) enum Kind {
     Collab(&'static str),
     Periodic,
     Yearly,
+    Mission,
 }
 
 pub(crate) struct Banner {
@@ -70,6 +73,8 @@ pub(crate) struct Catalog {
     pub(crate) bundles: Vec<Bundle>,
     pub(crate) gatya: Vec<&'static str>,
     pub(crate) logins: Vec<Login>,
+    pub(crate) meownesday: Vec<Vec<i32>>,
+    pub(crate) missions: Vec<&'static str>,
 }
 
 static CATALOG: OnceLock<Catalog> = OnceLock::new();
@@ -83,6 +88,8 @@ pub(crate) fn catalog() -> &'static Catalog {
         bundles: rows(BUNDLES, bundle),
         gatya: GATYA.lines().filter(|line| !line.is_empty()).collect(),
         logins: rows(LOGINS, login),
+        meownesday: rows(MEOWNESDAY, |line| line.split(',').map(|id| id.parse().ok()).collect()),
+        missions: MISSIONS.lines().filter(|line| !line.is_empty()).collect(),
     })
 }
 
@@ -106,6 +113,7 @@ pub(crate) fn kind(label: &'static str) -> Option<Kind> {
         "p" => Some(Kind::Permanent),
         "r" => Some(Kind::Periodic),
         "y" => Some(Kind::Yearly),
+        "m" => Some(Kind::Mission),
         _ if label == "e" || label.starts_with("e-") => Some(Kind::Event),
         _ => label
             .strip_prefix("s-")

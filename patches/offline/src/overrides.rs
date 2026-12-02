@@ -14,12 +14,21 @@ pub(crate) enum When {
     Always,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Perk {
+    Meownesday,
+    Energy,
+    Xp,
+    Treasure,
+}
+
 pub(crate) enum Content {
     Banner { slot: usize, set: u32, rates: [u32; 5] },
     Capsule { position: usize, set: u32, rates: [u32; 5] },
     NoGacha,
     Ids(Vec<u32>),
     Login(u32),
+    Bonus { perk: Perk, maps: Vec<i32> },
 }
 
 pub(crate) struct Entry {
@@ -31,6 +40,8 @@ pub(crate) struct Overrides {
     pub(crate) banners: Option<Vec<Entry>>,
     pub(crate) events: Option<Vec<Entry>>,
     pub(crate) logins: Option<Vec<Entry>>,
+    pub(crate) bonuses: Option<Vec<Entry>>,
+    pub(crate) missions: Option<Vec<Entry>>,
 }
 
 pub(crate) fn load() -> Overrides {
@@ -38,6 +49,8 @@ pub(crate) fn load() -> Overrides {
         banners: read("banner.tsv", banner),
         events: read("event.tsv", |cells| ids(cells.first()?).map(Content::Ids)),
         logins: read("login.tsv", |cells| cells.first()?.parse().ok().map(Content::Login)),
+        bonuses: read("bonus.tsv", bonus),
+        missions: read("mission.tsv", |cells| ids(cells.first()?).map(Content::Ids)),
     }
 }
 
@@ -96,6 +109,19 @@ fn banner(cells: &[&str]) -> Option<Content> {
         "capsule" => Some(Content::Capsule { position: cells.get(1)?.parse().ok()?, set: cells.get(2)?.parse().ok()?, rates: rates(cells.get(3))? }),
         _ => None,
     }
+}
+
+fn bonus(cells: &[&str]) -> Option<Content> {
+    let perk = match *cells.first()? {
+        "meownesday" => Perk::Meownesday,
+        "energy" => Perk::Energy,
+        "xp" => Perk::Xp,
+        "treasure" => Perk::Treasure,
+        _ => return None,
+    };
+    let maps = cells.get(1).filter(|cell| !cell.is_empty() && **cell != "-").map_or(Some(Vec::new()), |cell| cell.split(',').map(|id| id.trim().parse().ok()).collect())?;
+
+    Some(Content::Bonus { perk, maps })
 }
 
 impl When {

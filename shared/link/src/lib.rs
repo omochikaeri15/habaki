@@ -59,6 +59,7 @@ pub fn patch() {
         format!("-Wl,-soname,{SONAME}"),
         format!("-Wl,-z,max-page-size={PAGE_SIZE}"),
         "-Wl,--build-id=sha1".to_string(),
+        "-Wl,-z,defs".to_string(),
     ] {
         println!("cargo::rustc-link-arg-cdylib={arg}");
     }

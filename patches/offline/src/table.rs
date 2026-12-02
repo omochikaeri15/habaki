@@ -10,7 +10,7 @@ use proxy::log;
 use super::{
     ads,
     jni::{CALL_BOOLEAN_METHOD_V, CALL_INT_METHOD_V, CALL_VOID_METHOD_V, Env, Method, Object},
-    language, transport,
+    consent, language, transport,
     varargs::{Args, Raw},
 };
 
@@ -70,7 +70,7 @@ unsafe extern "C" fn boolean_v(env: *mut c_void, object: Object, method: Method,
 }
 
 unsafe extern "C" fn void_v(env: *mut c_void, object: Object, method: Method, args: Raw) {
-    if ads::answer(method) {
+    if ads::answer(method) || consent::intercept(Env::new(env), method, unsafe { Args::new(args) }) {
         return;
     }
 
