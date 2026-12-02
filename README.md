@@ -4,7 +4,7 @@ Patches for a tower-defense cat game.
 Each crate in this repository is a single patch, built into a native library for the game's `arm64` and `x86_64` builds. Patches are applied by [Hagane](https://github.com/omochikaeri15/hagane), which loads a patch in front of the game's own code without changing that code.
 
 ## Patches
-- `hg-offline`: Play the game fully offline. Targets version `15.7.0` of the English release. Work in progress.
+- `hb-offline`: Play the game fully offline. Targets version `15.7.0` of the English release. Work in progress.
 
 ## Usage
 Patches are not applied by hand. Put a patch's library files in a Hagane mod, then patch your APK through Hagane.

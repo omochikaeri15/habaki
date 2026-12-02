@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "hg-offline"
+name = "hb-offline"
 version = "26.12.0"

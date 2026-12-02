@@ -1,5 +1,5 @@
 [package]
-name = "hg-offline"
+name = "hb-offline"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true

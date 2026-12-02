@@ -5,7 +5,7 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "26.12.0"
+version = "0.1.0"
 edition = "2024"
 license-file = "LICENSE"
 authors = ["omochikaeri15 <251449262+omochikaeri15@users.noreply.github.com>"]
