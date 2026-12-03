@@ -11,7 +11,9 @@ use std::{
 use proxy::{Build, log};
 
 use super::{
-    bundle, image,
+    bundle,
+    cxx::Text,
+    image,
     jni::{Env, Object},
     table,
 };
@@ -98,13 +100,6 @@ impl Function {
         let release = unsafe { mem::transmute::<usize, Release>(*target.cast::<*const usize>().read().add(slot)) };
         unsafe { release(target) };
     }
-}
-
-#[repr(C)]
-struct Text {
-    capacity: usize,
-    length: usize,
-    data: *const u8,
 }
 
 struct Game {
@@ -212,7 +207,7 @@ fn refresh(game: &Game) {
 
 fn notice(game: &Game) {
     let bytes = UNSUPPORTED.to_bytes();
-    let text = Text { capacity: (bytes.len() + 1).next_multiple_of(16) | 1, length: bytes.len(), data: bytes.as_ptr() };
+    let text = Text::long(bytes);
     let mut callback = Function { buffer: [game.dialog, 0, 0, 0], call: ptr::null_mut() };
     callback.call = &raw mut callback;
 

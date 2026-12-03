@@ -11,7 +11,7 @@ use std::{
 use proxy::log;
 
 use super::{
-    club,
+    club, gacha,
     jni::{Env, Method, Object, Shared, Value},
     varargs::Args,
 };
@@ -355,6 +355,12 @@ pub(crate) fn void_call(env: Env, activity: Object, method: Method, mut args: Ar
         if shown(&text) {
             return show(env, activity, java, method, Load { handle, url, cookies, text });
         }
+        if let Some(local) = gacha::page(&text) {
+            let url = env.string(&local);
+            if !url.is_null() {
+                return show(env, activity, java, java.set_url.0, Load { handle, url, cookies: None, text: local });
+            }
+        }
         return with_state("loading a page", |state| open(state, handle, text)).unwrap_or(false);
     }
 
@@ -480,7 +486,8 @@ fn show(env: Env, activity: Object, java: &Java, method: Method, load: Load) -> 
             view.url = Some(text.clone());
         }
     });
-    log::info(&format!("offline: page {text} is shown in a real view ({real}) for WebView {handle}"));
+    let shown_as = text.split_once(",").filter(|(head, _)| head.starts_with("data:")).map_or(text.as_str(), |(head, _)| head);
+    log::info(&format!("offline: page {shown_as} is shown in a real view ({real}) for WebView {handle}"));
     true
 }
 

@@ -15,7 +15,7 @@ use proxy::{Build, log};
 use super::{
     ads,
     bundle::{self, Payload, Unavailable},
-    club, downloader, frame, prefs, screen, seed, verify, vfs, webview,
+    club, downloader, frame, packs, prefs, screen, seed, verify, vfs, webview,
     jni::{Env, Method, Object, Shared, Value, Vm},
     server::{self, Answer, Request},
     table,
@@ -81,6 +81,7 @@ pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
     webview::resolve(env, game.activity.0);
     club::install(build);
     screen::install(build);
+    packs::install(build);
     downloader::install(build);
     verify::install(build);
     vfs::install();

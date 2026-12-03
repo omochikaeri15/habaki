@@ -9,9 +9,13 @@ mod catalog;
 #[cfg(target_os = "android")]
 mod club;
 #[cfg(target_os = "android")]
+mod cxx;
+#[cfg(target_os = "android")]
 mod downloader;
 #[cfg(target_os = "android")]
 mod frame;
+#[cfg(target_os = "android")]
+mod gacha;
 #[cfg(target_os = "android")]
 mod image;
 #[cfg(target_os = "android")]
@@ -20,6 +24,8 @@ mod imports;
 mod jni;
 #[cfg(target_os = "android")]
 mod overrides;
+#[cfg(target_os = "android")]
+mod packs;
 #[cfg(any(target_os = "android", test))]
 mod payload;
 #[cfg(target_os = "android")]
