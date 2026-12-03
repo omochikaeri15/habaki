@@ -21,6 +21,8 @@ mod image;
 #[cfg(target_os = "android")]
 mod imports;
 #[cfg(target_os = "android")]
+mod inquiry;
+#[cfg(target_os = "android")]
 mod jni;
 #[cfg(target_os = "android")]
 mod overrides;

@@ -15,7 +15,7 @@ use proxy::{Build, log};
 use super::{
     ads,
     bundle::{self, Payload, Unavailable},
-    club, downloader, frame, packs, prefs, sales, screen, seed, special, verify, vfs, webview,
+    club, downloader, frame, inquiry, packs, prefs, sales, screen, seed, special, verify, vfs, webview,
     jni::{Env, Method, Object, Shared, Value, Vm},
     server::{self, Answer, Request},
     table,
@@ -85,6 +85,7 @@ pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
     downloader::install(build);
     verify::install(build);
     sales::install(build);
+    inquiry::install(build);
     vfs::install();
     frame::install(build, raw_vm);
 
@@ -189,6 +190,7 @@ fn attach(env: Env, game: &Game, activity: Object) {
     bundle::attach(env, activity, game.get_assets.0);
     club::attach(env, activity);
     prefs::attach(env, activity);
+    inquiry::attach(env, activity);
     seed::attach(env, activity);
     special::attach(env, activity);
     vfs::index();

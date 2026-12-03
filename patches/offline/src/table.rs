@@ -8,6 +8,7 @@ use libc::{_SC_PAGESIZE, PROT_EXEC, PROT_READ, PROT_WRITE, mprotect, sysconf};
 use proxy::log;
 
 use super::{
+    inquiry,
     ads,
     jni::{CALL_BOOLEAN_METHOD_V, CALL_INT_METHOD_V, CALL_OBJECT_METHOD_V, CALL_VOID_METHOD_V, Env, Method, Object},
     prefs, transport,
@@ -90,6 +91,10 @@ unsafe extern "C" fn void_v(env: *mut c_void, object: Object, method: Method, ar
 
 unsafe extern "C" fn object_v(env: *mut c_void, object: Object, method: Method, args: Raw) -> Object {
     transport::prime(Env::new(env), object);
+
+    if let Some(value) = inquiry::localize(Env::new(env), method, unsafe { Args::new(args) }) {
+        return value;
+    }
 
     if let Some(value) = webview::object_call(Env::new(env), object, method, unsafe { Args::new(args) }) {
         return value;
