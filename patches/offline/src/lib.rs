@@ -26,6 +26,8 @@ mod jni;
 mod overrides;
 #[cfg(target_os = "android")]
 mod packs;
+#[cfg(target_os = "android")]
+mod page;
 #[cfg(any(target_os = "android", test))]
 mod payload;
 #[cfg(target_os = "android")]
@@ -38,6 +40,10 @@ mod schedule;
 mod screen;
 #[cfg(target_os = "android")]
 mod seed;
+#[cfg(target_os = "android")]
+mod special;
+#[cfg(target_os = "android")]
+mod stage;
 #[cfg(target_os = "android")]
 mod server;
 #[cfg(target_os = "android")]

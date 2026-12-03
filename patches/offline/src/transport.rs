@@ -15,7 +15,7 @@ use proxy::{Build, log};
 use super::{
     ads,
     bundle::{self, Payload, Unavailable},
-    club, downloader, frame, packs, prefs, screen, seed, verify, vfs, webview,
+    club, downloader, frame, packs, prefs, screen, seed, special, verify, vfs, webview,
     jni::{Env, Method, Object, Shared, Value, Vm},
     server::{self, Answer, Request},
     table,
@@ -189,6 +189,7 @@ fn attach(env: Env, game: &Game, activity: Object) {
     club::attach(env, activity);
     prefs::attach(env, activity);
     seed::attach(env, activity);
+    special::attach(env, activity);
     vfs::index();
 }
 

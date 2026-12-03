@@ -5,7 +5,10 @@ use std::{
 
 use proxy::log;
 
-use super::{catalog, packs};
+use super::{
+    catalog, packs,
+    page::{self, escape, picture},
+};
 
 const PAGES: &str = "https://ponosgames.com/information/appli/battlecats/gacha/";
 const RARITY_COLUMN: usize = 13;
@@ -15,7 +18,7 @@ const LEGEND: i32 = 5;
 const UBER: i32 = 4;
 const SUPER: i32 = 3;
 const RARE: i32 = 2;
-const STYLE: &str = "*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%}body{font-family:sans-serif;line-height:1.5em;font-size:12px;text-align:center;background:#8a8378}img{border:none;max-width:100%;height:auto;vertical-align:bottom}table{border-collapse:collapse;border-spacing:0;font-size:1em;width:100%}ul{list-style:none}h2{font-size:140%;font-weight:bold;color:#fff;padding:7px 10px;background:#000}article{text-align:left;margin:0 auto;max-width:640px}.block{padding:10px;position:relative;background:#fff}article .banner{background:#fff;padding:10px 10px 0}.rate_box{text-align:center;width:100%;max-width:500px;border:solid #999 1px;margin:20px auto}.rate_box th{padding:4px;vertical-align:top;background:#000;color:#fff;font-weight:bold}.rate_box td{padding:4px;border-right:solid #999 1px;border-top:solid #999 1px;vertical-align:top}.rate_box .rate_txt01{width:32%;color:#222}.rate_box .rate01 .rate_txt01{background:#fd9}.rate_box .rate02 .rate_txt01{background:#fe9}.rate_box .rate03 .rate_txt01{background:#eee}.rate_box .rate04 .rate_txt01{background:#cef}.chara_ttl04{background:#cef;font-weight:bold;padding:5px;margin:0 0 5px}.chara_ttl01{background:#fb4;font-weight:bold;padding:5px;margin:0 0 5px}.chara_ttl02{background:#fd5;font-weight:bold;padding:5px;margin:0 0 5px}.chara_ttl03{background:#ddd;font-weight:bold;padding:5px;margin:0 0 5px}.chara_block01{overflow:hidden;width:100%;min-width:270px;background:#f0e6b7;position:relative;margin:0 0 5px}.chara_block01 .half_line{width:10px;height:100%;position:absolute;top:0;left:50%;margin:0 0 0 -5px;background:#f0e6b7;z-index:10}.chara_box01 tr{display:block;overflow:hidden}.chara_box01 .txt01{width:50%;display:block;float:left}.chara_box01 .txt01 p{background:#000;color:#fff;padding:3px 5px;margin:5px}.chara_box01 .txt02{width:50%;display:block;float:left}.chara_box01 .txt02 p{margin:0 5px}.chara_box01 .pict{width:35.5%;display:block;float:left;text-align:center}.chara_box01 .pict p{text-align:center}.chara_box01 .name{width:64.5%;display:block;float:left}.icon{display:block;overflow:hidden;aspect-ratio:110/85;width:100%}.icon img{display:block;width:116.364%;max-width:none;margin:-19.091% 0 0 -8.182%}.chara_box01 .txt02 .name p{background:#ffe9bb;padding:2px 4px;border:solid 2px #fff;margin-left:0}.chara_box01 .txt02 .name .t02{background:#fff;border-top:none}.chara_box01 .dsp{background:#fffcf0;border:solid 5px #f0e6b7}.chara_box01 .txt03{width:50%;display:block;float:left}.chara_box01 .txt03 .t01{padding:5px 15px 5px 5px}.chara_box01 .txt03 .t02{padding:5px 5px 5px 15px}.apc_chara01 ul{overflow:hidden;margin:0 -3px}.apc_chara01 li{float:left;width:12.5%;padding:3px;text-align:center}.apc_chara01 .apc_name{border:solid 1px #bbb;margin:3px 0;padding:5px}.fs76{font-size:76%}";
+const STYLE: &str = "*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%}body{font-family:sans-serif;line-height:1.5em;font-size:12px;text-align:center;background:#000}img{border:none;max-width:100%;height:auto;vertical-align:bottom}table{border-collapse:collapse;border-spacing:0;font-size:1em;width:100%}ul{list-style:none}h2{font-size:140%;font-weight:bold;color:#fff;padding:7px 10px;background:#000}article{text-align:left;margin:0 auto;max-width:640px}.block{padding:10px;position:relative;background:#fff}article .banner{background:#fff;padding:10px 10px 0}.rate_box{text-align:center;width:100%;max-width:500px;border:solid #999 1px;margin:20px auto}.rate_box th{padding:4px;vertical-align:top;background:#000;color:#fff;font-weight:bold}.rate_box td{padding:4px;border-right:solid #999 1px;border-top:solid #999 1px;vertical-align:top}.rate_box .rate_txt01{width:32%;color:#222}.rate_box .rate01 .rate_txt01{background:#fd9}.rate_box .rate02 .rate_txt01{background:#fe9}.rate_box .rate03 .rate_txt01{background:#eee}.rate_box .rate04 .rate_txt01{background:#cef}.chara_ttl04{background:#cef;font-weight:bold;padding:5px;margin:0 0 5px}.chara_ttl01{background:#fb4;font-weight:bold;padding:5px;margin:0 0 5px}.chara_ttl02{background:#fd5;font-weight:bold;padding:5px;margin:0 0 5px}.chara_ttl03{background:#ddd;font-weight:bold;padding:5px;margin:0 0 5px}.chara_block01{overflow:hidden;width:100%;min-width:270px;background:#f0e6b7;position:relative;margin:0 0 5px}.chara_block01 .half_line{width:10px;height:100%;position:absolute;top:0;left:50%;margin:0 0 0 -5px;background:#f0e6b7;z-index:10}.chara_box01 tr{display:block;overflow:hidden}.chara_box01 .txt01{width:50%;display:block;float:left}.chara_box01 .txt01 p{background:#000;color:#fff;padding:3px 5px;margin:5px}.chara_box01 .txt02{width:50%;display:block;float:left}.chara_box01 .txt02 p{margin:0 5px}.chara_box01 .pict{width:35.5%;display:block;float:left;text-align:center}.chara_box01 .pict p{text-align:center}.chara_box01 .name{width:64.5%;display:block;float:left}.icon{display:block;overflow:hidden;aspect-ratio:110/85;width:100%}.icon img{display:block;width:116.364%;max-width:none;margin:-19.091% 0 0 -8.182%}.chara_box01 .txt02 .name p{background:#ffe9bb;padding:2px 4px;border:solid 2px #fff;margin-left:0}.chara_box01 .txt02 .name .t02{background:#fff;border-top:none}.chara_box01 .dsp{background:#fffcf0;border:solid 5px #f0e6b7}.chara_box01 .txt03{width:50%;display:block;float:left}.chara_box01 .txt03 .t01{padding:5px 15px 5px 5px}.chara_box01 .txt03 .t02{padding:5px 5px 5px 15px}.apc_chara01 ul{overflow:hidden;margin:0 -3px}.apc_chara01 li{float:left;width:12.5%;padding:3px;text-align:center}.apc_chara01 .apc_name{border:solid 1px #bbb;margin:3px 0;padding:5px}.fs76{font-size:76%}";
 const SCRIPT: &str = "function setProbability(list){var e=document.getElementById('probability');if(!e||list.length!=5)return;var rows=[['rate01','Uber Super Rare',list[3]],['rate02','Super Rare',list[2]],['rate03','Rare',list[1]]];if(list[4]>0)rows.push(['rate04','??? Rare',list[4]]);var s='<table class=\"rate_box\"><tr class=\"rate_ttl\"><th colspan=\"2\"><p>Drop rate by rarity</p></th></tr>';for(var i=0;i<rows.length;i++)s+='<tr class=\"'+rows[i][0]+'\"><td class=\"rate_txt01\"><p>'+rows[i][1]+'</p></td><td><p>'+(rows[i][2]/100)+'\u{ff05}</p></td></tr>';e.innerHTML=s+'</table>'}";
 
 struct Unit {
@@ -27,7 +30,6 @@ struct Unit {
 static RARITIES: OnceLock<Vec<i32>> = OnceLock::new();
 static SETS: OnceLock<Vec<Vec<u32>>> = OnceLock::new();
 static UNITS: Mutex<Vec<(u32, Vec<(String, String)>)>> = Mutex::new(Vec::new());
-static PICTURES: Mutex<Vec<(String, Option<String>)>> = Mutex::new(Vec::new());
 
 pub(crate) fn page(url: &str) -> Option<String> {
     let rest = url.strip_prefix(PAGES)?;
@@ -98,37 +100,7 @@ pub(crate) fn page(url: &str) -> Option<String> {
     let _ = write!(html, "<p><span class=\"fs76\">※ Units not listed above will not be received from draws from this set.</span></p></div></article></body></html>");
 
     log::info(&format!("offline: gacha page for set {set} built with {} units, {} bytes", units.len(), html.len()));
-    Some(format!("data:text/html;base64,{}", base64(html.as_bytes())))
-}
-
-fn picture(file: &str) -> Option<String> {
-    if let Ok(pictures) = PICTURES.lock()
-        && let Some((_, data)) = pictures.iter().find(|(known, _)| known == file)
-    {
-        return data.clone();
-    }
-
-    let data = packs::read(file).map(|bytes| format!("data:image/png;base64,{}", base64(&bytes)));
-    if let Ok(mut pictures) = PICTURES.lock() {
-        pictures.push((file.to_string(), data.clone()));
-    }
-    data
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let word = chunk.iter().enumerate().fold(0u32, |word, (i, &byte)| word | u32::from(byte) << (16 - 8 * i));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(TABLE[((word >> (18 - 6 * i)) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
+    Some(page::document(&html))
 }
 
 fn title(kind: &str) -> &'static str {
@@ -162,7 +134,7 @@ fn forms(id: u32, lang: &str) -> Vec<(String, String)> {
         return forms.clone();
     }
 
-    let text = [lang, "en"].iter().find_map(|lang| packs::read(&format!("Unit_Explanation{}_{lang}.csv", id + 1))).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+    let text = page::localized(lang, |lang| format!("Unit_Explanation{}_{lang}.csv", id + 1)).unwrap_or_default();
     let mut forms: Vec<(String, String)> = text
         .lines()
         .take(2)
@@ -181,8 +153,4 @@ fn forms(id: u32, lang: &str) -> Vec<(String, String)> {
         units.push((id, forms.clone()));
     }
     forms
-}
-
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }

@@ -13,6 +13,7 @@ use proxy::log;
 use super::{
     club, gacha,
     jni::{Env, Method, Object, Shared, Value},
+    stage,
     varargs::Args,
 };
 
@@ -355,7 +356,7 @@ pub(crate) fn void_call(env: Env, activity: Object, method: Method, mut args: Ar
         if shown(&text) {
             return show(env, activity, java, method, Load { handle, url, cookies, text });
         }
-        if let Some(local) = gacha::page(&text) {
+        if let Some(local) = gacha::page(&text).or_else(|| stage::page(&text)) {
             let url = env.string(&local);
             if !url.is_null() {
                 return show(env, activity, java, java.set_url.0, Load { handle, url, cookies: None, text: local });
