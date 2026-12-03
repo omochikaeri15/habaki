@@ -37,6 +37,8 @@ mod random;
 #[cfg(target_os = "android")]
 mod schedule;
 #[cfg(target_os = "android")]
+mod sales;
+#[cfg(target_os = "android")]
 mod screen;
 #[cfg(target_os = "android")]
 mod seed;

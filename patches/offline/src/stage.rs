@@ -12,6 +12,7 @@ const XP: u32 = 6;
 const WAR_FUNDS: u32 = 207;
 const UNITS: u32 = 1000;
 const ENEMY_SHIFT: u32 = 2;
+const UNLISTED_ENEMY: u32 = 21;
 const DROPS_FROM: usize = 5;
 const RULE: usize = 8;
 const TIMED_END: usize = 15;
@@ -127,8 +128,9 @@ pub(crate) fn page(url: &str) -> Option<String> {
 
         let enemies = enemies(&format!("stage{}{map:03}_{i:02}.csv", family.stages));
         let unknown = picture(UNKNOWN).map_or_else(|| "<span class=\"nodrop\">?</span>".to_string(), |data| format!("<img src=\"{data}\" width=32>"));
-        let known: String = enemies.iter().map(|id| picture(&format!("enemy_icon_{id:03}.png")).map_or_else(|| unknown.clone(), |data| format!("<img src=\"{data}\" width=32>"))).collect();
-        let hidden: String = enemies.iter().map(|_| unknown.clone()).collect();
+        let icons: Vec<String> = enemies.iter().filter_map(|id| picture(&format!("enemy_icon_{id:03}.png"))).map(|data| format!("<img src=\"{data}\" width=32>")).collect();
+        let hidden: String = icons.iter().map(|_| unknown.as_str()).collect();
+        let known: String = icons.concat();
         let _ = write!(html, "<tr id='stage{i}_enemy_list' style='display: none;'><th>Enemies Appearing</th><td><div id='stage{i}_enemy_list_1' style='display: none;'>{known}</div><div id='stage{i}_enemy_list_0' style='display: none;'>{hidden}</div></td></tr></table></div>");
     }
 
@@ -281,6 +283,7 @@ fn enemies(file: &str) -> Vec<u32> {
     for line in text.lines().map(|line| line.split("//").next().unwrap_or("").trim()).filter(|line| !line.is_empty()).skip(2) {
         if let Some(id) = line.split(',').next().and_then(|cell| cell.trim().parse::<u32>().ok())
             && id >= ENEMY_SHIFT
+            && id - ENEMY_SHIFT != UNLISTED_ENEMY
             && !seen.contains(&(id - ENEMY_SHIFT))
         {
             seen.push(id - ENEMY_SHIFT);
