@@ -54,7 +54,7 @@ unsafe extern "C" fn int_v(env: *mut c_void, object: Object, method: Method, arg
         return transport::request(Env::new(env), object, unsafe { Args::new(args) });
     }
 
-    if let Some(value) = webview::int_call(Env::new(env), method, unsafe { Args::new(args) }) {
+    if let Some(value) = webview::int_call(Env::new(env), object, method, unsafe { Args::new(args) }) {
         return value;
     }
 
@@ -69,7 +69,7 @@ unsafe extern "C" fn int_v(env: *mut c_void, object: Object, method: Method, arg
 }
 
 unsafe extern "C" fn boolean_v(env: *mut c_void, object: Object, method: Method, args: Raw) -> u8 {
-    if let Some(value) = ads::available(method).or_else(|| webview::bool_call(method, unsafe { Args::new(args) })).or_else(|| prefs::answer_boolean(Env::new(env), method, unsafe { Args::new(args) })) {
+    if let Some(value) = ads::available(method).or_else(|| webview::bool_call(Env::new(env), object, method, unsafe { Args::new(args) })).or_else(|| prefs::answer_boolean(Env::new(env), method, unsafe { Args::new(args) })) {
         return value;
     }
 
@@ -80,7 +80,7 @@ unsafe extern "C" fn boolean_v(env: *mut c_void, object: Object, method: Method,
 unsafe extern "C" fn void_v(env: *mut c_void, object: Object, method: Method, args: Raw) {
     transport::prime(Env::new(env), object);
 
-    if ads::answer(Env::new(env), method) || webview::void_call(Env::new(env), method, unsafe { Args::new(args) }) {
+    if ads::answer(Env::new(env), method) || webview::void_call(Env::new(env), object, method, unsafe { Args::new(args) }) {
         return;
     }
 
@@ -91,7 +91,7 @@ unsafe extern "C" fn void_v(env: *mut c_void, object: Object, method: Method, ar
 unsafe extern "C" fn object_v(env: *mut c_void, object: Object, method: Method, args: Raw) -> Object {
     transport::prime(Env::new(env), object);
 
-    if let Some(value) = webview::object_call(Env::new(env), method, unsafe { Args::new(args) }) {
+    if let Some(value) = webview::object_call(Env::new(env), object, method, unsafe { Args::new(args) }) {
         return value;
     }
 

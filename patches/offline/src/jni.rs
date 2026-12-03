@@ -20,8 +20,11 @@ const GET_METHOD_ID: usize = 33;
 pub(crate) const CALL_OBJECT_METHOD_V: usize = 35;
 const CALL_OBJECT_METHOD_A: usize = 36;
 pub(crate) const CALL_BOOLEAN_METHOD_V: usize = 38;
+const CALL_BOOLEAN_METHOD_A: usize = 39;
 pub(crate) const CALL_INT_METHOD_V: usize = 50;
+const CALL_INT_METHOD_A: usize = 51;
 pub(crate) const CALL_VOID_METHOD_V: usize = 62;
+const CALL_VOID_METHOD_A: usize = 63;
 const GET_STATIC_METHOD_ID: usize = 113;
 const CALL_STATIC_OBJECT_METHOD_A: usize = 116;
 const NEW_STRING_UTF: usize = 167;
@@ -150,6 +153,24 @@ impl Env {
     pub(crate) fn call_object(self, object: Object, method: Method, args: &[Value]) -> Option<Object> {
         let call: unsafe extern "C" fn(*mut c_void, Object, Method, *const Value) -> Object = unsafe { self.function(CALL_OBJECT_METHOD_A) };
         self.checked(unsafe { call(self.raw(), object, method, args.as_ptr()) })
+    }
+
+    pub(crate) fn call_int(self, object: Object, method: Method, args: &[Value]) -> Option<i32> {
+        let call: unsafe extern "C" fn(*mut c_void, Object, Method, *const Value) -> i32 = unsafe { self.function(CALL_INT_METHOD_A) };
+        let value = unsafe { call(self.raw(), object, method, args.as_ptr()) };
+        (!self.clear_exception()).then_some(value)
+    }
+
+    pub(crate) fn call_boolean(self, object: Object, method: Method, args: &[Value]) -> Option<u8> {
+        let call: unsafe extern "C" fn(*mut c_void, Object, Method, *const Value) -> u8 = unsafe { self.function(CALL_BOOLEAN_METHOD_A) };
+        let value = unsafe { call(self.raw(), object, method, args.as_ptr()) };
+        (!self.clear_exception()).then_some(value)
+    }
+
+    pub(crate) fn call_void(self, object: Object, method: Method, args: &[Value]) -> bool {
+        let call: unsafe extern "C" fn(*mut c_void, Object, Method, *const Value) = unsafe { self.function(CALL_VOID_METHOD_A) };
+        unsafe { call(self.raw(), object, method, args.as_ptr()) };
+        !self.clear_exception()
     }
 
     pub(crate) fn call_static_object(self, class: Object, method: Method, args: &[Value]) -> Option<Object> {
