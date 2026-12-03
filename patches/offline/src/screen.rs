@@ -2,7 +2,7 @@ use std::sync::{Mutex, OnceLock};
 
 use proxy::{Build, log};
 
-use super::{image, webview};
+use super::{catalog, image, webview};
 
 const PAGE: usize = 0x3108;
 const BUSY: usize = 0x310c;
@@ -14,9 +14,10 @@ const NO_PAGE: i32 = -1;
 const LAST_STEP: i32 = 8;
 const FADED: i32 = 10;
 const DIM: usize = 0x396e78;
-const SCENE: usize = 0x3200;
-const SCREEN: usize = 0x32fd2c;
-const LOCKS: [usize; 3] = [0x32dde0, 0x32e7a5, 0x32e7a6];
+const OPTIONS: usize = 0x22d0;
+const GACHA_KIND: usize = 0x33604c;
+const RARE: i32 = 0;
+const BANNER_ON: usize = 0x6c;
 
 struct Addresses {
     build: &'static str,
@@ -29,7 +30,7 @@ const TABLE: &[Addresses] = &[
 ];
 
 static APP: OnceLock<usize> = OnceLock::new();
-static LAST: Mutex<[i32; 11]> = Mutex::new([i32::MIN; 11]);
+static SWITCHED: Mutex<bool> = Mutex::new(false);
 
 pub(crate) fn install(build: &Build) {
     let Some(at) = TABLE.iter().find(|at| at.build == build.id) else {
@@ -83,20 +84,57 @@ pub(crate) fn hasten() {
     }
 }
 
-pub(crate) fn trace() {
+pub(crate) fn art() {
     let Some(&app) = APP.get() else {
         return;
     };
 
-    let lock = |offset: usize| i32::from(unsafe { ((app + offset) as *const u8).read() });
-    let now = [read(app, SCENE), read(app, SCREEN), read(app, STATE), read(app, DIM), read(app, FADE), read(app, PAGE), read(app, BUSY), i32::from(requested(app)), lock(LOCKS[0]), lock(LOCKS[1]), lock(LOCKS[2])];
-    let Ok(mut last) = LAST.lock() else {
+    let Ok(mut done) = SWITCHED.lock() else {
         return;
     };
-    if *last != now {
-        *last = now;
-        log::info(&format!("offline: screen trace scene {} screen {} state {} dim {} fade {} page {} busy {} asked {} locks {} {} {}", now[0], now[1], now[2], now[3], now[4], now[5], now[6], now[7], now[8], now[9], now[10]));
+    if *done {
+        return;
     }
+
+    if read(app, GACHA_KIND) != RARE {
+        return;
+    }
+    let mut node = unsafe { ((app + OPTIONS) as *const usize).read() };
+    while node != 0 {
+        let key = unsafe { ((node + 0x20) as *const i32).read() };
+        if key == RARE {
+            break;
+        }
+        node = unsafe { ((node + if key > RARE { 0 } else { 8 }) as *const usize).read() };
+    }
+    if node == 0 {
+        return;
+    }
+
+    let (begin, end) = unsafe { (((node + 0x28) as *const usize).read(), ((node + 0x30) as *const usize).read()) };
+    if begin == 0 || end <= begin {
+        return;
+    }
+    *done = true;
+
+    let count = (end - begin) / 8;
+    let mut switched = 0;
+    for set in catalog::catalog().banners.iter().flat_map(|banner| [Some(banner.set), banner.alternate]).flatten() {
+        let set = set as usize;
+        if set >= count {
+            continue;
+        }
+        let row = unsafe { ((begin + set * 8) as *const usize).read() };
+        if row == 0 {
+            continue;
+        }
+        let flag = (row + BANNER_ON) as *mut u8;
+        if unsafe { flag.read() } == 0 {
+            unsafe { flag.write(1) };
+            switched += 1;
+        }
+    }
+    log::info(&format!("offline: banner art switched on for {switched} of the scheduled sets ({count} option rows)"));
 }
 
 pub(crate) fn settle() {

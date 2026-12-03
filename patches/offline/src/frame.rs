@@ -96,6 +96,6 @@ unsafe extern "C" fn draw_hook(app: *mut c_void) -> usize {
         }
     }
     screen::settle();
-    screen::trace();
+    screen::art();
     STEPS.get().map_or(0, |steps| unsafe { (steps.draw)(app) })
 }
