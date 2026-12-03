@@ -1,3 +1,5 @@
+use super::seed;
+
 const PROJECT_SEED: u32 = 0x4AB4_C1A5;
 
 pub(crate) struct Stream(u32);
@@ -5,7 +7,7 @@ pub(crate) struct Stream(u32);
 impl Stream {
     pub(crate) fn new(name: &str) -> Self {
         let hash = name.bytes().fold(0x811C_9DC5_u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193));
-        Self((hash ^ PROJECT_SEED).max(1))
+        Self((hash ^ PROJECT_SEED ^ seed::value()).max(1))
     }
 
     pub(crate) fn next(&mut self) -> u32 {

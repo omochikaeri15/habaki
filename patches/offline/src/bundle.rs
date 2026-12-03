@@ -1,5 +1,5 @@
 use std::{
-    ffi::{CString, c_char, c_int, c_void},
+    ffi::{CStr, CString, c_char, c_int, c_void},
     sync::OnceLock,
 };
 
@@ -22,15 +22,27 @@ const SEEK_SET: c_int = 0;
 unsafe extern "C" {
     fn AAssetManager_fromJava(env: *mut c_void, manager: Object) -> *mut c_void;
     fn AAssetManager_open(manager: *mut c_void, name: *const c_char, mode: c_int) -> *mut c_void;
+    fn AAssetManager_openDir(manager: *mut c_void, name: *const c_char) -> *mut c_void;
+    fn AAssetDir_getNextFileName(dir: *mut c_void) -> *const c_char;
+    fn AAssetDir_close(dir: *mut c_void);
     fn AAsset_seek64(asset: *mut c_void, offset: i64, whence: c_int) -> i64;
     fn AAsset_read(asset: *mut c_void, buffer: *mut c_void, count: usize) -> c_int;
+    fn AAsset_openFileDescriptor64(asset: *mut c_void, start: *mut i64, length: *mut i64) -> c_int;
     fn AAsset_close(asset: *mut c_void);
 }
 
 static MANAGER: OnceLock<Shared> = OnceLock::new();
 
+pub(crate) fn attached() -> bool {
+    MANAGER.get().is_some()
+}
+
+pub(crate) fn adopt(manager: *mut c_void) -> bool {
+    !manager.is_null() && MANAGER.set(Shared(manager)).is_ok()
+}
+
 pub(crate) fn attach(env: Env, activity: Object, get_assets: Method) {
-    if MANAGER.get().is_some() {
+    if attached() {
         return;
     }
 
@@ -130,7 +142,50 @@ fn open(path: &str, mode: c_int) -> Option<*mut c_void> {
     (!raw.is_null()).then_some(raw)
 }
 
-fn text(path: &str) -> Option<String> {
+pub(crate) fn names(folder: &str) -> Vec<String> {
+    let Some(manager) = MANAGER.get() else {
+        return Vec::new();
+    };
+    let Ok(folder) = CString::new(folder) else {
+        return Vec::new();
+    };
+
+    let dir = unsafe { AAssetManager_openDir(manager.0, folder.as_ptr()) };
+    if dir.is_null() {
+        return Vec::new();
+    }
+
+    let mut names = Vec::new();
+    loop {
+        let name = unsafe { AAssetDir_getNextFileName(dir) };
+        if name.is_null() {
+            break;
+        }
+        names.push(unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned());
+    }
+    unsafe { AAssetDir_close(dir) };
+
+    names
+}
+
+pub(crate) fn descriptor(path: &str) -> Option<(c_int, u64, u64)> {
+    let raw = open(path, MODE_RANDOM)?;
+    let (mut start, mut length) = (0i64, 0i64);
+    let fd = unsafe { AAsset_openFileDescriptor64(raw, &raw mut start, &raw mut length) };
+    unsafe { AAsset_close(raw) };
+
+    (fd >= 0).then(|| (fd, start.max(0) as u64, length.max(0) as u64))
+}
+
+pub(crate) fn peek(path: &str, offset: u64, buffer: &mut [u8]) -> usize {
+    let Some(raw) = open(path, MODE_RANDOM) else {
+        return 0;
+    };
+    let mut store = Store { raw, position: 0 };
+    store.read_at(offset, buffer)
+}
+
+pub(crate) fn text(path: &str) -> Option<String> {
     let raw = open(path, MODE_STREAMING)?;
     let mut bytes = Vec::new();
     let mut chunk = [0u8; 4096];

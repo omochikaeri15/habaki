@@ -9,10 +9,13 @@ const CLUB: &str = "nyanko-club.ponosgames.com";
 const AUTH: &str = "nyanko-auth.ponosgames.com";
 const MANAGED_ITEMS: &str = "nyanko-managed-item.ponosgames.com";
 const ITEMS: &str = "nyanko-items.ponosgames.com";
+const SAVE: &str = "nyanko-save.ponosgames.com";
 const JSON: &str = "application/json";
 const TSV: &str = "text/tab-separated-values";
 const CODE_LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
 const INQUIRY_CODE: &str = "offline";
+const UPLOAD: &str = "habaki/upload";
+const NO_UPLOAD: &str = r#"{"url":"https://nyanko-save.ponosgames.com/habaki/upload","key":"","policy":"","x-amz-signature":"","x-amz-credential":"","x-amz-algorithm":"","x-amz-date":"","x-amz-security-token":""}"#;
 const NO_NOTICES: &str = r#"{"notice":{"update":"2020-01-01 00:00:00","data":[]}}"#;
 
 pub(crate) struct Request {
@@ -39,6 +42,7 @@ pub(crate) fn answer(request: &Request) -> Answer {
         BACKUPS => backups(query),
         EVENTS => events(path),
         CLUB => club(path),
+        SAVE => save(request, path, query),
         AUTH | MANAGED_ITEMS | ITEMS => nonce(request, query).map_or(Answer::Fail, |nonce| service(host, path, &nonce)),
         _ => Answer::Fail,
     }
@@ -51,6 +55,14 @@ fn service(host: &str, path: &str, nonce: &str) -> Answer {
         (MANAGED_ITEMS, "v1/managed-items") => signed(nonce, "{}"),
         (ITEMS, "v4/presents") => signed(nonce, r#"{"presents":[]}"#),
         (ITEMS, "v4/presents/count") => signed(nonce, r#"{"count":0}"#),
+        _ => Answer::Fail,
+    }
+}
+
+fn save(request: &Request, path: &str, query: &str) -> Answer {
+    match path {
+        "v2/save/key" => nonce(request, query).map_or(Answer::Fail, |nonce| signed(&nonce, NO_UPLOAD)),
+        UPLOAD => Answer::Reply { code: 204, kind: JSON, headers: Vec::new(), body: Vec::new() },
         _ => Answer::Fail,
     }
 }
@@ -90,7 +102,7 @@ fn backups(query: &str) -> Answer {
     match parameter(query, "action") {
         Some("createAccount") => json(200, &format!(r#"{{"success":true,"accountId":"{INQUIRY_CODE}"}}"#)),
         Some("getTime") => json(200, &format!(r#"{{"success":true,"timestamp":{}}}"#, now())),
-        Some("canBackup") => json(200, r#"{"success":false}"#),
+        Some("canBackup") => json(200, r#"{"success":true}"#),
         _ => Answer::Fail,
     }
 }

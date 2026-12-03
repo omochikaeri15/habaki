@@ -11,11 +11,11 @@ pub(crate) trait Source {
     fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> usize;
 }
 
-struct Entry<'a> {
-    size: u64,
+pub(crate) struct Entry<'a> {
+    pub(crate) size: u64,
     crc: u32,
-    name: &'a str,
-    pieces: Vec<(u64, u64)>,
+    pub(crate) name: &'a str,
+    pub(crate) pieces: Vec<(u64, u64)>,
 }
 
 enum Part {
@@ -39,7 +39,7 @@ pub(crate) struct Zip {
 
 impl Zip {
     pub(crate) fn new(recipe: &str) -> Option<Self> {
-        build(&parse(recipe)?)
+        build(&entries(recipe)?)
     }
 
     pub(crate) fn read(&self, source: &mut impl Source, at: u64, buffer: &mut [u8]) -> usize {
@@ -79,7 +79,7 @@ impl Zip {
     }
 }
 
-fn parse(text: &str) -> Option<Vec<Entry<'_>>> {
+pub(crate) fn entries(text: &str) -> Option<Vec<Entry<'_>>> {
     let mut lines = text.lines();
     (lines.next()? == HEADER).then_some(())?;
 

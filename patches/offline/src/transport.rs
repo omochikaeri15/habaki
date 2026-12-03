@@ -4,7 +4,7 @@ use std::{
     mem, ptr, slice,
     sync::{
         Mutex, OnceLock,
-        atomic::{AtomicI32, Ordering},
+        atomic::{AtomicBool, AtomicI32, Ordering},
     },
     thread,
     time::Instant,
@@ -15,7 +15,7 @@ use proxy::{Build, log};
 use super::{
     ads,
     bundle::{self, Payload, Unavailable},
-    club, consent, downloader, verify,
+    club, downloader, frame, prefs, screen, seed, verify, vfs, webview,
     jni::{Env, Method, Object, Shared, Value, Vm},
     server::{self, Answer, Request},
     table,
@@ -62,9 +62,10 @@ struct Pending {
 static GAME: OnceLock<Game> = OnceLock::new();
 static PENDING: Mutex<VecDeque<Pending>> = Mutex::new(VecDeque::new());
 static HANDLE: AtomicI32 = AtomicI32::new(FIRST_HANDLE);
+static PRIMED: AtomicBool = AtomicBool::new(false);
 
-pub(crate) fn install(build: &Build, vm: *mut c_void) -> bool {
-    let vm = Vm::new(vm);
+pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
+    let vm = Vm::new(raw_vm);
 
     let Some(env) = vm.env() else {
         log::error("offline: no JNIEnv during JNI_OnLoad");
@@ -77,10 +78,13 @@ pub(crate) fn install(build: &Build, vm: *mut c_void) -> bool {
     };
 
     ads::resolve(env, game.activity.0);
-    consent::resolve(env, game.activity.0);
+    webview::resolve(env, game.activity.0);
     club::install(build);
+    screen::install(build);
     downloader::install(build);
     verify::install(build);
+    vfs::install();
+    frame::install(build, raw_vm);
 
     if GAME.set(game).is_err() {
         log::error("offline: installed twice");
@@ -135,8 +139,7 @@ pub(crate) fn request(env: Env, activity: Object, mut args: Args) -> i32 {
         body: env.buffer(body).map(|(start, len)| unsafe { slice::from_raw_parts(start, len) }.to_vec()).unwrap_or_default(),
     };
 
-    bundle::attach(env, activity, game.get_assets.0);
-    club::attach(env, activity);
+    attach(env, game, activity);
 
     let answer = server::answer(&request);
     let verdict = match &answer {
@@ -156,6 +159,36 @@ pub(crate) fn request(env: Env, activity: Object, mut args: Args) -> i32 {
 
     queue.push_back(pending);
     handle
+}
+
+pub(crate) fn prime(env: Env, object: Object) {
+    if PRIMED.load(Ordering::Acquire) || object.is_null() {
+        return;
+    }
+
+    let Some(game) = GAME.get() else {
+        return;
+    };
+
+    let Some(class) = env.class_of(object) else {
+        return;
+    };
+
+    let activity = env.same(class, game.activity.0);
+    env.delete_local(class);
+
+    if activity {
+        PRIMED.store(true, Ordering::Release);
+        attach(env, game, object);
+    }
+}
+
+fn attach(env: Env, game: &Game, activity: Object) {
+    bundle::attach(env, activity, game.get_assets.0);
+    club::attach(env, activity);
+    prefs::attach(env, activity);
+    seed::attach(env, activity);
+    vfs::index();
 }
 
 fn header(env: Env, game: &Game, headers: Object, name: &str) -> Option<String> {
@@ -183,8 +216,13 @@ pub extern "C" fn Java_jp_co_ponos_battlecats_MyActivity_appUpdateDraw(env: *mut
 
     drain(game, Env::new(env), class);
     ads::drain(Env::new(env));
-    consent::drain(Env::new(env), class);
+    webview::drain(Env::new(env), class);
+    screen::hasten();
     unsafe { (game.update_draw)(env, class) };
+}
+
+pub(crate) fn activity() -> Object {
+    GAME.get().map_or(ptr::null_mut(), |game| game.activity.0)
 }
 
 fn drain(game: &'static Game, env: Env, class: Object) {

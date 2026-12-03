@@ -2,7 +2,10 @@ use std::{
     collections::VecDeque,
     ffi::{CStr, c_void},
     mem, ptr,
-    sync::{Mutex, OnceLock},
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use proxy::log;
@@ -43,6 +46,7 @@ struct Ads {
 
 static ADS: OnceLock<Ads> = OnceLock::new();
 static EVENTS: Mutex<VecDeque<Event>> = Mutex::new(VecDeque::new());
+static GRANTED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn resolve(env: Env, activity: Object) {
     let Some(ads) = find(env, activity) else {
@@ -77,7 +81,7 @@ pub(crate) fn available(method: Method) -> Option<u8> {
     ADS.get().filter(|ads| !method.is_null() && ads.available.0 == method).map(|_| 1)
 }
 
-pub(crate) fn answer(method: Method) -> bool {
+pub(crate) fn answer(env: Env, method: Method) -> bool {
     let Some(ads) = ADS.get().filter(|_| !method.is_null()) else {
         return false;
     };
@@ -88,6 +92,11 @@ pub(crate) fn answer(method: Method) -> bool {
 
     if ads.show.0 == method {
         log::info("offline: rewarded ad granted without showing one");
+        for &event in events {
+            deliver(ads, env, event);
+        }
+        GRANTED.store(true, Ordering::Release);
+        return true;
     }
 
     let Ok(mut queue) = EVENTS.lock() else {
@@ -97,6 +106,10 @@ pub(crate) fn answer(method: Method) -> bool {
 
     queue.extend(events);
     true
+}
+
+pub(crate) fn granted() -> bool {
+    GRANTED.swap(false, Ordering::AcqRel)
 }
 
 pub(crate) fn drain(env: Env) {

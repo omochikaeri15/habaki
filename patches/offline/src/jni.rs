@@ -15,7 +15,9 @@ const POP_LOCAL_FRAME: usize = 20;
 const NEW_GLOBAL_REF: usize = 21;
 const DELETE_LOCAL_REF: usize = 23;
 const GET_OBJECT_CLASS: usize = 31;
+const IS_SAME_OBJECT: usize = 24;
 const GET_METHOD_ID: usize = 33;
+pub(crate) const CALL_OBJECT_METHOD_V: usize = 35;
 const CALL_OBJECT_METHOD_A: usize = 36;
 pub(crate) const CALL_BOOLEAN_METHOD_V: usize = 38;
 pub(crate) const CALL_INT_METHOD_V: usize = 50;
@@ -69,6 +71,11 @@ impl Env {
     pub(crate) fn find_class(self, name: &CStr) -> Option<Object> {
         let find: unsafe extern "C" fn(*mut c_void, *const c_char) -> Object = unsafe { self.function(FIND_CLASS) };
         self.checked(unsafe { find(self.raw(), name.as_ptr()) })
+    }
+
+    pub(crate) fn same(self, a: Object, b: Object) -> bool {
+        let same: unsafe extern "C" fn(*mut c_void, Object, Object) -> u8 = unsafe { self.function(IS_SAME_OBJECT) };
+        unsafe { same(self.raw(), a, b) != 0 }
     }
 
     pub(crate) fn class_of(self, object: Object) -> Option<Object> {
@@ -131,6 +138,13 @@ impl Env {
         let text = unsafe { CStr::from_ptr(chars) }.to_string_lossy().into_owned();
         unsafe { release(self.raw(), string, chars) };
         Some(text)
+    }
+
+    pub(crate) fn files_dir(self, activity: Object) -> Option<String> {
+        let get_files = self.method(self.class_of(activity)?, c"getFilesDir", c"()Ljava/io/File;")?;
+        let folder = self.call_object(activity, get_files, &[])?;
+        let get_path = self.method(self.class_of(folder)?, c"getAbsolutePath", c"()Ljava/lang/String;")?;
+        self.read_string(self.call_object(folder, get_path, &[])?)
     }
 
     pub(crate) fn call_object(self, object: Object, method: Method, args: &[Value]) -> Option<Object> {

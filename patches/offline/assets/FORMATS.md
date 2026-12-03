@@ -1,9 +1,11 @@
 # Formats
 These files let a mod decide the offline schedule instead of leaving it to chance.
 
-Put them in a `DownloadLocal` mod. The patch reads `banner.tsv`, `event.tsv`, `mission.tsv`, `bonus.tsv`, `login.tsv` and `club.tsv` when they are there, and makes the rest up on its own when they are not.
+The patch reads `banner.tsv`, `event.tsv`, `mission.tsv`, `bonus.tsv`, `login.tsv` and `club.tsv` when they are there, and makes the rest up on its own when they are not.
 
 Each line is one entry. Columns are separated by tabs. Lines starting with `#` are notes and are skipped, and so are empty lines.
+
+A file that is there takes over its whole area: the patch then runs only what the file lists, and nothing of its own there. A file with no entries runs nothing.
 
 ## When
 The first two columns of every line in `banner.tsv`, `event.tsv`, `mission.tsv`, `bonus.tsv` and `login.tsv` say when it runs.
@@ -19,7 +21,7 @@ The first two columns of every line in `banner.tsv`, `event.tsv`, `mission.tsv`,
 Days change at 11:00, like the game's own events. Dates are the device's.
 
 ## banner.tsv
-Replaces the random banners and the random collabs. Seasonal banners and the two permanent capsules still run, and fill any slot the file leaves empty.
+Replaces every banner and capsule: the random ones, the collabs, the seasonal ones and the permanent ones.
 
 `repeat` `when` `type` ...
 
@@ -33,14 +35,14 @@ Replaces the random banners and the random collabs. Seasonal banners and the two
   - Turns the gacha off while it runs, with "This mod does not support the gacha system."
 
 ## event.tsv
-Replaces the random events and the random collabs. The regular weekly, monthly and yearly events, the seasonal events and the periodic ones still run. Without the file, three to six random events run at once.
+Replaces every stage event: the random ones, the collabs, the weekly, monthly and yearly ones, the seasonal and the periodic ones. Without the file, three to six random events run at once beside the regular ones.
 
 `repeat` `when` `ids`
 
 - `ids` is one or more IDs separated by commas. Most are stage map IDs. They are switched on together.
 
 ## mission.tsv
-Replaces the missions: the monthly and yearly mission sets the game normally repeats, and the random mission sets. Missions that belong to an event, a collab or a season stay with it.
+Replaces every mission set the patch runs on its own: the monthly and yearly ones and the random ones. Missions that belong to an event's own row stay with that event.
 
 `repeat` `when` `ids`
 
@@ -61,7 +63,7 @@ Replaces Meow-nesday and the random bonuses. Without the file, Meow-nesday runs 
 To have Meow-nesday on the 22nd as well, add a `monthly` `22-22` `meownesday` line. To never have it, leave it out.
 
 ## login.tsv
-Replaces the seasonal and collab login rewards.
+Replaces every login reward the patch adds on its own: the seasonal and collab ones.
 
 `repeat` `when` `login`
 

@@ -13,16 +13,18 @@ const NO_GACHA: &str = "This mod does not support the gacha system.";
 const LOOKAHEAD: i64 = 30;
 const HORIZON: i64 = 14;
 const ENDLESS: i64 = 365;
-const SLOTS: usize = 3;
+const SLOTS: usize = 4;
 const LEGEND_SLOT: usize = 4;
 const PLATINUM_SLOT: usize = 5;
 const RARE: u32 = 1;
 const CAPSULE: u32 = 4;
 const PRICE: u32 = 150;
-const GUARANTEED_FLAGS: u32 = 0x1078;
+const PLAIN_FLAGS: u32 = 0x4000;
+const GUARANTEED_FLAGS: u32 = 0x5078;
 const STEP_UP_FLAGS: u32 = 4;
 const UBER: usize = 3;
-const DURATIONS: [i64; 4] = [3, 4, 5, 7];
+const BASE_DAYS: i64 = 3;
+const SPECIAL_DAYS: i64 = 7;
 const BASE_DROUGHT: i64 = 60;
 const SPECIAL_DROUGHT: i64 = 150;
 const COLLAB_DAYS: i64 = 14;
@@ -31,8 +33,8 @@ const COLLAB_START: usize = 400;
 const COLLAB_STEP: usize = 200;
 const COLLAB_REST: usize = 5;
 const EVENT_DAYS: i64 = 7;
-const EVENT_LEAST: usize = 3;
-const EVENT_SPREAD: usize = 4;
+const EVENT_LEAST: usize = 5;
+const EVENT_SPREAD: usize = 6;
 const EVENT_DROUGHT: i64 = 90;
 const MISSION_ODDS: usize = 7;
 const XP_ODDS: usize = 80;
@@ -95,7 +97,7 @@ impl Draw {
 
     fn flags(self) -> u32 {
         match self {
-            Self::Plain => 0,
+            Self::Plain => PLAIN_FLAGS,
             Self::Guaranteed => GUARANTEED_FLAGS,
             Self::StepUp => STEP_UP_FLAGS,
         }
@@ -278,7 +280,7 @@ fn slots(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans) -> V
                 let busy: Vec<usize> = running.iter().flatten().map(|(index, _)| *index).collect();
                 let index = pick(catalog, &mut stream, day, &last_seen, &busy);
                 let banner = &banners[index];
-                let length = DURATIONS[stream.below(DURATIONS.len())];
+                let length = if banner.kind == Kind::Base { BASE_DAYS } else { SPECIAL_DAYS };
                 let set = match banner.alternate {
                     Some(alternate) if stream.below(2) == 1 => alternate,
                     _ => banner.set,
@@ -341,14 +343,16 @@ fn gatya(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file
     let endless = calendar::stamp(now.day + ENDLESS);
     let mut rows = String::new();
 
-    for tail in &catalog.gatya {
-        let _ = writeln!(rows, "20200101\t0\t{endless}\t{SWITCH}\t{tail}");
-    }
+    if file.banners.is_none() {
+        for tail in &catalog.gatya {
+            let _ = writeln!(rows, "20200101\t0\t{endless}\t{SWITCH}\t{tail}");
+        }
 
-    let forever = Run { start: calendar::day_of_stamp(20_200_101), end: now.day + ENDLESS };
-    for banner in catalog.banners.iter().filter(|banner| banner.kind == Kind::Permanent) {
-        let slot = if banner.rates[4] > 0 { LEGEND_SLOT } else { PLATINUM_SLOT };
-        gatya_row(&mut rows, Row { kind: RARE, slot, shown: Shown { set: banner.set, rates: banner.rates, run: forever, draw: Draw::Plain }, price: 0, version: VERSION, message: "" });
+        let forever = Run { start: calendar::day_of_stamp(20_200_101), end: now.day + ENDLESS };
+        for banner in catalog.banners.iter().filter(|banner| banner.kind == Kind::Permanent) {
+            let slot = if banner.rates[4] > 0 { LEGEND_SLOT } else { PLATINUM_SLOT };
+            gatya_row(&mut rows, Row { kind: RARE, slot, shown: Shown { set: banner.set, rates: banner.rates, run: forever, draw: Draw::Plain }, price: 0, version: VERSION, message: "" });
+        }
     }
 
     let running = match &file.banners {
@@ -380,7 +384,7 @@ fn gatya(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file
         })
         .max()
         .unwrap_or(0);
-    for capsule in &catalog.capsules {
+    for capsule in catalog.capsules.iter().filter(|_| file.banners.is_none()) {
         let run = match capsule.kind {
             Kind::Season(name) => spans.run(name, now.day),
             Kind::Collab(name) => collab.filter(|active| active.name == name).map(|active| active.run),
@@ -427,13 +431,15 @@ fn sale(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file:
     let view = Run { start: now.day - 1, end: now.day + HORIZON };
     let mut rows = String::new();
 
-    for tail in &catalog.recurring {
-        let _ = writeln!(rows, "20200101\t0\t{endless}\t{SWITCH}\t{tail}");
-    }
+    if file.events.is_none() {
+        for tail in &catalog.recurring {
+            let _ = writeln!(rows, "20200101\t0\t{endless}\t{SWITCH}\t{tail}");
+        }
 
-    for bundle in &catalog.bundles {
-        for window in occurrences(bundle, spans, view) {
-            sale_row(&mut rows, window, bundle.tail);
+        for bundle in &catalog.bundles {
+            for window in occurrences(bundle, spans, view) {
+                sale_row(&mut rows, window, bundle.tail);
+            }
         }
     }
 

@@ -255,7 +255,7 @@ pub(crate) fn attach(env: Env, activity: Object) {
         return;
     }
 
-    let folder = files(env, activity);
+    let folder = env.files_dir(activity);
     env.pop_frame();
 
     let Some(folder) = folder else {
@@ -273,13 +273,6 @@ pub(crate) fn attach(env: Env, activity: Object) {
     if STATE_PATH.set(path).is_err() {
         log::warn("offline: the club state was attached twice");
     }
-}
-
-fn files(env: Env, activity: Object) -> Option<String> {
-    let get_files = env.method(env.class_of(activity)?, c"getFilesDir", c"()Ljava/io/File;")?;
-    let folder = env.call_object(activity, get_files, &[])?;
-    let get_path = env.method(env.class_of(folder)?, c"getAbsolutePath", c"()Ljava/lang/String;")?;
-    env.read_string(env.call_object(folder, get_path, &[])?)
 }
 
 pub(crate) fn member() -> Option<(u64, u64)> {
