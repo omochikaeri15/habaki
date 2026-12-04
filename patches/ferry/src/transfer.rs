@@ -35,6 +35,7 @@ const PICKER_UNREADABLE: &str = "The file picker's answer couldn't be read";
 const FOREIGN: &str = "This save is from another region";
 const OLDER: &str = "This save is too old";
 const PICK_AGAIN: &str = "Pick the save again";
+const NEWER_BACKUP: &str = "This backup is from a newer version of the game";
 const NOT_CLOSED: &str = "The page couldn't close itself";
 const CLOSE_PICTURE: &str = "cancel.png";
 const BACK_PICTURE: &str = "back.png";
@@ -56,6 +57,8 @@ enum Step {
     Picking(Kind),
     Fallback(Kind),
     Confirmed,
+    Restoring,
+    Main,
     Closing,
 }
 
@@ -240,6 +243,21 @@ fn frame(env: Env, class: Object) {
             page().step = Step::Idle;
             Some(anyway(env, java, activity))
         }
+        Step::Restoring => {
+            page().step = Step::Idle;
+            Some(restore(env, java, activity))
+        }
+        Step::Main => {
+            {
+                let mut page = page();
+                page.step = Step::Idle;
+                page.held = None;
+            }
+            if !load(env, java, activity, &main_page(env, java, activity)) {
+                failed(env, "the save page could not be loaded again");
+            }
+            None
+        }
         Step::Closing => {
             page().step = Step::Idle;
             (!close(env, java, class)).then_some(Feedback::Status(Cow::Borrowed(NOT_CLOSED)))
@@ -252,7 +270,10 @@ fn frame(env: Env, class: Object) {
         Some(Feedback::Newer(version)) => {
             let text = format!("This save is from a newer version ({})", shown(version));
             let note = format!("Import anyway marks it as {} so this game opens it, and anything only the newer version knows may be lost", shown(*java.rules.versions.end()));
-            tell(env, java, activity, &page::warn(&text, &note), &text);
+            log::info(&format!("ferry: {text}"));
+            if !load(env, java, activity, &page::warning(pictures(env, java, activity), &text, &note)) {
+                failed(env, "the newer-version page could not be loaded");
+            }
         }
         None => {}
     }
@@ -304,6 +325,24 @@ fn anyway(env: Env, java: &Java, activity: Object) -> Feedback {
     }
 }
 
+fn restore(env: Env, java: &Java, activity: Object) -> Feedback {
+    let bytes = match java.storage.backup(env, activity) {
+        Ok(bytes) => bytes,
+        Err(text) => return Feedback::Status(Cow::Borrowed(text)),
+    };
+
+    let refusal = match check::verify(&bytes, java.rules) {
+        Verdict::Valid => return Feedback::Status(java.storage.restore(env, activity, &bytes, java.rules)),
+        Verdict::Newer(_) => NEWER_BACKUP,
+        Verdict::Foreign => FOREIGN,
+        Verdict::Older => OLDER,
+        Verdict::Unknown => NOT_A_SAVE,
+    };
+
+    log::info(&format!("ferry: a restore was refused: {refusal}"));
+    Feedback::Status(Cow::Borrowed(refusal))
+}
+
 fn close(env: Env, java: &Java, class: Object) -> bool {
     let button = {
         let page = page();
@@ -338,6 +377,8 @@ fn filter(env: Env, _: i32, url: &str) -> bool {
         "export" => begin(env, Kind::Export),
         "import" => begin(env, Kind::Import),
         "anyway" => confirm(),
+        "restore" => recover(),
+        "main" => home(),
         "close" => leave(),
         other => log::warn(&format!("ferry: the page asked for {other}, which it does not offer")),
     }
@@ -351,9 +392,25 @@ fn confirm() {
     }
 }
 
+fn recover() {
+    let mut page = page();
+    if matches!(page.step, Step::Idle | Step::Picking(_)) {
+        page.step = Step::Restoring;
+        page.held = None;
+    }
+}
+
+fn home() {
+    let mut page = page();
+    if matches!(page.step, Step::Idle | Step::Picking(_)) {
+        page.step = Step::Main;
+        page.held = None;
+    }
+}
+
 fn leave() {
     let mut page = page();
-    if !matches!(page.step, Step::Fallback(_) | Step::Confirmed) {
+    if !matches!(page.step, Step::Fallback(_) | Step::Confirmed | Step::Restoring | Step::Main) {
         page.step = Step::Closing;
         page.held = None;
     }
@@ -371,7 +428,7 @@ fn begin(env: Env, kind: Kind) {
 
     {
         let mut page = page();
-        if matches!(page.step, Step::Fallback(_) | Step::Confirmed | Step::Closing) {
+        if matches!(page.step, Step::Fallback(_) | Step::Confirmed | Step::Restoring | Step::Main | Step::Closing) {
             return;
         }
         page.held = None;
@@ -409,17 +466,34 @@ fn replace(env: Env, java: &Java, activity: Object, mut args: Args) -> bool {
 
     remember(env, activity, handle);
 
-    let pictures = PICTURES.get_or_init(|| Pictures { header: java.storage.picture(env, activity, HEADER), footer: java.storage.picture(env, activity, FOOTER) });
-    let fallback = java.picker.is_none().then(|| java.storage.location(env, activity));
-    let document = env.string(&page::document(pictures, fallback.as_deref()));
-    let shown = !document.is_null() && env.call_void_v(activity, java.set_url.0, &[Arg::Int(handle), Arg::Object(document)]);
+    let shown = load(env, java, activity, &main_page(env, java, activity));
     if shown {
         log::info(&format!("ferry: the data transfer page is replaced in WebView {handle}"));
     } else {
         failed(env, "the save page could not be loaded; the game's own page loads instead");
     }
-    env.delete_local(document);
     shown
+}
+
+fn pictures(env: Env, java: &Java, activity: Object) -> &'static Pictures {
+    PICTURES.get_or_init(|| Pictures { header: java.storage.picture(env, activity, HEADER), footer: java.storage.picture(env, activity, FOOTER) })
+}
+
+fn main_page(env: Env, java: &Java, activity: Object) -> String {
+    let fallback = java.picker.is_none().then(|| java.storage.location(env, activity));
+    let restorable = java.storage.has_backup(env, activity);
+    page::document(pictures(env, java, activity), fallback.as_deref(), restorable)
+}
+
+fn load(env: Env, java: &Java, activity: Object, url: &str) -> bool {
+    let Some(handle) = page().handle else {
+        return false;
+    };
+
+    let document = env.string(url);
+    let loaded = !document.is_null() && env.call_void_v(activity, java.set_url.0, &[Arg::Int(handle), Arg::Object(document)]);
+    env.delete_local(document);
+    loaded
 }
 
 fn remember(env: Env, activity: Object, handle: i32) {

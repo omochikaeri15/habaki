@@ -20,6 +20,7 @@ use super::{
 const SAVE: &str = "SAVE_DATA";
 const KEPT: &str = "SAVE_DATA.bak";
 const FRESH: &str = "SAVE_DATA.import";
+const SWAP: &str = "SAVE_DATA.swap";
 const STALE: &[&str] = &["SAVE_DATA.BACKUP", "SAVE_DATA.OLD", "event_0.dat", "event_1.dat", "event_2.dat"];
 const LEGACY: &str = "save";
 const LARGEST: usize = 64 << 20;
@@ -36,6 +37,9 @@ const UNWRITABLE: &str = "The file couldn't be written";
 pub(crate) const FILE_UNREADABLE: &str = "The file couldn't be read";
 pub(crate) const NOT_A_SAVE: &str = "This file isn't a save, or it's damaged";
 const NOT_REPLACED: &str = "The save couldn't be replaced, so nothing changed";
+const NO_BACKUP: &str = "There's no backup to restore";
+const BACKUP_UNREADABLE: &str = "The backup couldn't be read";
+const NOT_RESTORED: &str = "The backup couldn't be restored, so nothing changed";
 
 enum Column {
     Text(&'static str),
@@ -294,17 +298,50 @@ impl Storage {
             return Cow::Borrowed(NOT_A_SAVE);
         }
 
+        self.put(env, activity, bytes, NOT_REPLACED, "an imported save")
+    }
+
+    pub(crate) fn has_backup(&self, env: Env, activity: Object) -> bool {
+        self.folder(env, activity, false).is_some_and(|folder| folder.join(KEPT).is_file())
+    }
+
+    pub(crate) fn backup(&self, env: Env, activity: Object) -> Result<Vec<u8>, &'static str> {
+        let path = self.folder(env, activity, false).ok_or(BACKUP_UNREADABLE)?.join(KEPT);
+        fs::read(&path).map_err(|err| {
+            if err.kind() == ErrorKind::NotFound {
+                NO_BACKUP
+            } else {
+                log::warn(&format!("ferry: {} could not be read: {err}", path.display()));
+                BACKUP_UNREADABLE
+            }
+        })
+    }
+
+    pub(crate) fn restore(&self, env: Env, activity: Object, bytes: &[u8], rules: &Rules) -> Cow<'static, str> {
+        if check::verify(bytes, rules) != Verdict::Valid {
+            log::error("ferry: a backup that does not verify reached the restore; nothing was restored");
+            return Cow::Borrowed(NOT_A_SAVE);
+        }
+
+        self.put(env, activity, bytes, NOT_RESTORED, "the backup")
+    }
+
+    fn put(&self, env: Env, activity: Object, bytes: &[u8], refusal: &'static str, what: &str) -> Cow<'static, str> {
+        if !save::now() {
+            log::info(&format!("ferry: the game could not be saved first; {KEPT} gets the save as the game last wrote it"));
+        }
+
         let Some(folder) = self.folder(env, activity, false) else {
-            return Cow::Borrowed(NOT_REPLACED);
+            return Cow::Borrowed(refusal);
         };
 
-        if let Err(err) = replace(&folder, bytes) {
-            log::error(&format!("ferry: the imported save could not be put in place: {err}"));
-            return Cow::Borrowed(NOT_REPLACED);
+        if let Err(err) = swap_in(&folder, bytes) {
+            log::error(&format!("ferry: {what} could not be put in place: {err}"));
+            return Cow::Borrowed(refusal);
         }
 
         self.forget_legacy(env, activity);
-        log::info(&format!("ferry: a save was imported; the previous one is kept as {KEPT}, and the game restarts"));
+        log::info(&format!("ferry: {what} is in place; the previous save is kept as {KEPT}, and the game restarts"));
         self.relaunch(env, activity);
         unsafe { libc::_exit(0) }
     }
@@ -489,38 +526,51 @@ fn text(env: Env, value: &str) -> Option<Object> {
     Some(env.string(value)).filter(|text| !text.is_null())
 }
 
-fn replace(folder: &Path, bytes: &[u8]) -> io::Result<()> {
+fn swap_in(folder: &Path, bytes: &[u8]) -> io::Result<()> {
     let save = folder.join(SAVE);
+    let swap = folder.join(SWAP);
+    let current = match fs::read(&save) {
+        Ok(current) => Some(current),
+        Err(err) if err.kind() == ErrorKind::NotFound => None,
+        Err(err) => return Err(err),
+    };
 
-    if let Err(err) = fs::copy(&save, folder.join(KEPT))
-        && err.kind() != ErrorKind::NotFound
-    {
-        return Err(err);
+    if let Some(current) = &current {
+        durable(&swap, current)?;
     }
 
     let fresh = folder.join(FRESH);
-    let written = File::create(&fresh).and_then(|mut file| {
-        file.write_all(bytes)?;
-        file.sync_all()
-    });
-    if let Err(err) = written.and_then(|()| fs::rename(&fresh, &save)) {
+    if let Err(err) = durable(&fresh, bytes).and_then(|()| fs::rename(&fresh, &save)) {
         let _ = fs::remove_file(&fresh);
+        let _ = fs::remove_file(&swap);
         return Err(err);
+    }
+
+    if current.is_some()
+        && let Err(err) = fs::rename(&swap, folder.join(KEPT))
+    {
+        log::error(&format!("ferry: the previous save could not be named {KEPT}; it stays as {SWAP}: {err}"));
     }
 
     for name in STALE {
         if let Err(err) = fs::remove_file(folder.join(name))
             && err.kind() != ErrorKind::NotFound
         {
-            log::warn(&format!("ferry: {name} could not be removed after the import: {err}"));
+            log::warn(&format!("ferry: {name} could not be removed after the save was put in place: {err}"));
         }
     }
 
     if let Err(err) = File::open(folder).and_then(|folder| folder.sync_all()) {
-        log::warn(&format!("ferry: the files folder could not be synced after the import: {err}"));
+        log::warn(&format!("ferry: the files folder could not be synced after the save was put in place: {err}"));
     }
 
     Ok(())
+}
+
+fn durable(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 fn shown(path: &Path) -> String {
