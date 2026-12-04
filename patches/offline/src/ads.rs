@@ -8,12 +8,9 @@ use std::{
     },
 };
 
-use proxy::log;
+use proxy::{jni::{Env, Method, Object, Shared}, log};
 
-use super::{
-    boost::{self, Boost},
-    jni::{Env, Method, Object, Shared},
-};
+use super::{boost::{self, Boost}};
 
 const AD_INFO: &str = r#"{"adNetwork":"offline","auctionId":"offline"}"#;
 const NETWORK: &str = "offline";

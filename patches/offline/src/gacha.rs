@@ -3,12 +3,9 @@ use std::{
     sync::{Mutex, OnceLock},
 };
 
-use proxy::log;
+use proxy::{log, packs};
 
-use super::{
-    catalog, packs,
-    page::{self, escape, picture},
-};
+use super::{catalog, page::{self, escape, picture}};
 
 const PAGES: &str = "https://ponosgames.com/information/appli/battlecats/gacha/";
 const RARITY_COLUMN: usize = 13;

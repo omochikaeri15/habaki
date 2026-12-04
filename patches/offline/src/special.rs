@@ -6,14 +6,9 @@ use std::{
     },
 };
 
-use proxy::log;
+use proxy::{jni::{Env, Object}, log};
 
-use super::{
-    calendar,
-    jni::{Env, Object},
-    random::Stream,
-    screen,
-};
+use super::{calendar, random::Stream, screen};
 
 const USED: u8 = 1;
 const FRESH: u8 = 0;

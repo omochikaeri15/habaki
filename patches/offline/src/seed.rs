@@ -5,9 +5,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use proxy::log;
-
-use super::jni::{Env, Object};
+use proxy::{jni::{Env, Object}, log};
 
 const FILE: &str = "offline-seed";
 const LARGEST: u32 = 0x7fff_ffff;

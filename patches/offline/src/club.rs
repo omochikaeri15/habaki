@@ -8,15 +8,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use proxy::{Build, log};
+use proxy::{Build, cxx::Text, image, jni::{Env, Object}, log, slots};
 
-use super::{
-    boost::{self, Boost},
-    cxx::Text,
-    image,
-    jni::{Env, Object},
-    screen, table,
-};
+use super::{boost::{self, Boost}, screen};
 
 const RELEASED: i32 = 4;
 const DIALOG_KIND: i32 = 0x24;
@@ -170,7 +164,7 @@ pub(crate) fn install(build: &Build) {
         return;
     }
 
-    if !table::write((base + at.join_slot) as *mut *const c_void, join as Join as *const c_void) {
+    if !slots::write((base + at.join_slot) as *mut *const c_void, join as Join as *const c_void) {
         log::warn("offline: the club button could not be taken over");
     }
 }

@@ -1,8 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use proxy::{Build, log};
-
-use super::image;
+use proxy::{Build, image, log};
 
 struct Addresses {
     build: &'static str,

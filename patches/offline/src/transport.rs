@@ -10,16 +10,25 @@ use std::{
     time::Instant,
 };
 
-use proxy::{Build, log};
+use proxy::{Build, jni::{Env, Method, Object, Shared, Value, Vm}, log, packs, varargs::Args};
 
 use super::{
     ads,
     bundle::{self, Payload, Unavailable},
-    club, downloader, frame, inquiry, integrity, packs, prefs, sales, screen, seed, special, verify, vfs, webview,
-    jni::{Env, Method, Object, Shared, Value, Vm},
+    calls,
+    club,
+    downloader,
+    frame,
+    inquiry,
+    prefs,
+    sales,
+    screen,
+    seed,
     server::{self, Answer, Request},
-    table,
-    varargs::Args,
+    special,
+    verify,
+    vfs,
+    webview,
 };
 
 const ACTIVITY: &CStr = c"jp/co/ponos/battlecats/MyActivity";
@@ -86,7 +95,6 @@ pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
     verify::install(build);
     sales::install(build);
     inquiry::install(build);
-    integrity::install(build);
     vfs::install();
     frame::install(build, raw_vm);
 
@@ -95,7 +103,7 @@ pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
         return false;
     }
 
-    table::hook(env, target)
+    calls::hook(env, target)
 }
 
 fn resolve(vm: Vm, env: Env) -> Option<(Game, Method)> {

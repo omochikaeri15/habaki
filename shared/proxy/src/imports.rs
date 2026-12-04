@@ -3,7 +3,7 @@ use std::{
     slice,
 };
 
-use super::table;
+use super::slots;
 
 const PT_DYNAMIC: u32 = 2;
 #[cfg(target_pointer_width = "64")]
@@ -201,7 +201,7 @@ fn tables(base: usize) -> Option<Tables> {
     Some(Tables { symbols, strings, relocations })
 }
 
-pub(crate) fn redirect(base: usize, name: &str, to: *const c_void) -> usize {
+pub fn redirect(base: usize, name: &str, to: usize) -> usize {
     let Some(tables) = tables(base) else {
         return 0;
     };
@@ -218,7 +218,7 @@ pub(crate) fn redirect(base: usize, name: &str, to: *const c_void) -> usize {
             continue;
         }
 
-        if table::write((base + relocation.offset as usize) as *mut *const c_void, to) {
+        if slots::write((base + relocation.offset as usize) as *mut *const c_void, to as *const c_void) {
             patched += 1;
         }
     }

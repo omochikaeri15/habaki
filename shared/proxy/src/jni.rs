@@ -1,10 +1,13 @@
 use std::{
     ffi::{CStr, CString, c_char, c_void},
     mem, ptr,
+    sync::atomic::{AtomicPtr, Ordering},
 };
 
-pub(crate) type Object = *mut c_void;
-pub(crate) type Method = *mut c_void;
+use super::slots;
+
+pub type Object = *mut c_void;
+pub type Method = *mut c_void;
 
 const VERSION: i32 = 0x0001_0006;
 
@@ -17,13 +20,13 @@ const DELETE_LOCAL_REF: usize = 23;
 const GET_OBJECT_CLASS: usize = 31;
 const IS_SAME_OBJECT: usize = 24;
 const GET_METHOD_ID: usize = 33;
-pub(crate) const CALL_OBJECT_METHOD_V: usize = 35;
+pub const CALL_OBJECT_METHOD_V: usize = 35;
 const CALL_OBJECT_METHOD_A: usize = 36;
-pub(crate) const CALL_BOOLEAN_METHOD_V: usize = 38;
+pub const CALL_BOOLEAN_METHOD_V: usize = 38;
 const CALL_BOOLEAN_METHOD_A: usize = 39;
-pub(crate) const CALL_INT_METHOD_V: usize = 50;
+pub const CALL_INT_METHOD_V: usize = 50;
 const CALL_INT_METHOD_A: usize = 51;
-pub(crate) const CALL_VOID_METHOD_V: usize = 62;
+pub const CALL_VOID_METHOD_V: usize = 62;
 const CALL_VOID_METHOD_A: usize = 63;
 const GET_STATIC_METHOD_ID: usize = 113;
 const CALL_STATIC_OBJECT_METHOD_A: usize = 116;
@@ -40,30 +43,31 @@ const GET_ENV: usize = 6;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub(crate) union Value {
-    pub(crate) object: Object,
-    pub(crate) int: i32,
+pub union Value {
+    pub object: Object,
+    pub int: i32,
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Shared(pub(crate) *mut c_void);
+pub struct Shared(pub *mut c_void);
 
 unsafe impl Send for Shared {}
 unsafe impl Sync for Shared {}
 
 #[derive(Clone, Copy)]
-pub(crate) struct Env(*mut *const *const c_void);
+pub struct Env(*mut *const *const c_void);
 
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 impl Env {
-    pub(crate) fn new(raw: *mut c_void) -> Self {
+    pub fn new(raw: *mut c_void) -> Self {
         Self(raw.cast())
     }
 
-    pub(crate) fn raw(self) -> *mut c_void {
+    pub fn raw(self) -> *mut c_void {
         self.0.cast()
     }
 
-    pub(crate) fn table(self) -> *const *const c_void {
+    pub fn table(self) -> *const *const c_void {
         unsafe { *self.0 }
     }
 
@@ -71,60 +75,72 @@ impl Env {
         unsafe { mem::transmute_copy::<*const c_void, F>(&*self.table().add(slot)) }
     }
 
-    pub(crate) fn find_class(self, name: &CStr) -> Option<Object> {
+    pub fn swap(self, index: usize, ours: *const c_void, original: &AtomicPtr<c_void>) -> bool {
+        let slot = unsafe { self.table().add(index) }.cast_mut();
+        let current = unsafe { slot.read() };
+
+        if current == ours {
+            return true;
+        }
+
+        original.store(current.cast_mut(), Ordering::Release);
+        slots::write(slot, ours)
+    }
+
+    pub fn find_class(self, name: &CStr) -> Option<Object> {
         let find: unsafe extern "C" fn(*mut c_void, *const c_char) -> Object = unsafe { self.function(FIND_CLASS) };
         self.checked(unsafe { find(self.raw(), name.as_ptr()) })
     }
 
-    pub(crate) fn same(self, a: Object, b: Object) -> bool {
+    pub fn same(self, a: Object, b: Object) -> bool {
         let same: unsafe extern "C" fn(*mut c_void, Object, Object) -> u8 = unsafe { self.function(IS_SAME_OBJECT) };
         unsafe { same(self.raw(), a, b) != 0 }
     }
 
-    pub(crate) fn class_of(self, object: Object) -> Option<Object> {
+    pub fn class_of(self, object: Object) -> Option<Object> {
         let get: unsafe extern "C" fn(*mut c_void, Object) -> Object = unsafe { self.function(GET_OBJECT_CLASS) };
         self.checked(unsafe { get(self.raw(), object) })
     }
 
-    pub(crate) fn method(self, class: Object, name: &CStr, signature: &CStr) -> Option<Method> {
+    pub fn method(self, class: Object, name: &CStr, signature: &CStr) -> Option<Method> {
         let get: unsafe extern "C" fn(*mut c_void, Object, *const c_char, *const c_char) -> Method = unsafe { self.function(GET_METHOD_ID) };
         self.checked(unsafe { get(self.raw(), class, name.as_ptr(), signature.as_ptr()) })
     }
 
-    pub(crate) fn static_method(self, class: Object, name: &CStr, signature: &CStr) -> Option<Method> {
+    pub fn static_method(self, class: Object, name: &CStr, signature: &CStr) -> Option<Method> {
         let get: unsafe extern "C" fn(*mut c_void, Object, *const c_char, *const c_char) -> Method = unsafe { self.function(GET_STATIC_METHOD_ID) };
         self.checked(unsafe { get(self.raw(), class, name.as_ptr(), signature.as_ptr()) })
     }
 
-    pub(crate) fn global(self, object: Object) -> Option<Shared> {
+    pub fn global(self, object: Object) -> Option<Shared> {
         let new: unsafe extern "C" fn(*mut c_void, Object) -> Object = unsafe { self.function(NEW_GLOBAL_REF) };
         self.checked(unsafe { new(self.raw(), object) }).map(Shared)
     }
 
-    pub(crate) fn delete_local(self, object: Object) {
+    pub fn delete_local(self, object: Object) {
         if !object.is_null() {
             let delete: unsafe extern "C" fn(*mut c_void, Object) = unsafe { self.function(DELETE_LOCAL_REF) };
             unsafe { delete(self.raw(), object) };
         }
     }
 
-    pub(crate) fn push_frame(self, capacity: i32) -> bool {
+    pub fn push_frame(self, capacity: i32) -> bool {
         let push: unsafe extern "C" fn(*mut c_void, i32) -> i32 = unsafe { self.function(PUSH_LOCAL_FRAME) };
         unsafe { push(self.raw(), capacity) == 0 }
     }
 
-    pub(crate) fn pop_frame(self) {
+    pub fn pop_frame(self) {
         let pop: unsafe extern "C" fn(*mut c_void, Object) -> Object = unsafe { self.function(POP_LOCAL_FRAME) };
         unsafe { pop(self.raw(), ptr::null_mut()) };
     }
 
-    pub(crate) fn string(self, text: &str) -> Object {
+    pub fn string(self, text: &str) -> Object {
         let new: unsafe extern "C" fn(*mut c_void, *const c_char) -> Object = unsafe { self.function(NEW_STRING_UTF) };
 
         CString::new(text).map_or(ptr::null_mut(), |text| self.checked(unsafe { new(self.raw(), text.as_ptr()) }).unwrap_or(ptr::null_mut()))
     }
 
-    pub(crate) fn read_string(self, string: Object) -> Option<String> {
+    pub fn read_string(self, string: Object) -> Option<String> {
         if string.is_null() {
             return None;
         }
@@ -143,42 +159,42 @@ impl Env {
         Some(text)
     }
 
-    pub(crate) fn files_dir(self, activity: Object) -> Option<String> {
+    pub fn files_dir(self, activity: Object) -> Option<String> {
         let get_files = self.method(self.class_of(activity)?, c"getFilesDir", c"()Ljava/io/File;")?;
         let folder = self.call_object(activity, get_files, &[])?;
         let get_path = self.method(self.class_of(folder)?, c"getAbsolutePath", c"()Ljava/lang/String;")?;
         self.read_string(self.call_object(folder, get_path, &[])?)
     }
 
-    pub(crate) fn call_object(self, object: Object, method: Method, args: &[Value]) -> Option<Object> {
+    pub fn call_object(self, object: Object, method: Method, args: &[Value]) -> Option<Object> {
         let call: unsafe extern "C" fn(*mut c_void, Object, Method, *const Value) -> Object = unsafe { self.function(CALL_OBJECT_METHOD_A) };
         self.checked(unsafe { call(self.raw(), object, method, args.as_ptr()) })
     }
 
-    pub(crate) fn call_int(self, object: Object, method: Method, args: &[Value]) -> Option<i32> {
+    pub fn call_int(self, object: Object, method: Method, args: &[Value]) -> Option<i32> {
         let call: unsafe extern "C" fn(*mut c_void, Object, Method, *const Value) -> i32 = unsafe { self.function(CALL_INT_METHOD_A) };
         let value = unsafe { call(self.raw(), object, method, args.as_ptr()) };
         (!self.clear_exception()).then_some(value)
     }
 
-    pub(crate) fn call_boolean(self, object: Object, method: Method, args: &[Value]) -> Option<u8> {
+    pub fn call_boolean(self, object: Object, method: Method, args: &[Value]) -> Option<u8> {
         let call: unsafe extern "C" fn(*mut c_void, Object, Method, *const Value) -> u8 = unsafe { self.function(CALL_BOOLEAN_METHOD_A) };
         let value = unsafe { call(self.raw(), object, method, args.as_ptr()) };
         (!self.clear_exception()).then_some(value)
     }
 
-    pub(crate) fn call_void(self, object: Object, method: Method, args: &[Value]) -> bool {
+    pub fn call_void(self, object: Object, method: Method, args: &[Value]) -> bool {
         let call: unsafe extern "C" fn(*mut c_void, Object, Method, *const Value) = unsafe { self.function(CALL_VOID_METHOD_A) };
         unsafe { call(self.raw(), object, method, args.as_ptr()) };
         !self.clear_exception()
     }
 
-    pub(crate) fn call_static_object(self, class: Object, method: Method, args: &[Value]) -> Option<Object> {
+    pub fn call_static_object(self, class: Object, method: Method, args: &[Value]) -> Option<Object> {
         let call: unsafe extern "C" fn(*mut c_void, Object, Method, *const Value) -> Object = unsafe { self.function(CALL_STATIC_OBJECT_METHOD_A) };
         self.checked(unsafe { call(self.raw(), class, method, args.as_ptr()) })
     }
 
-    pub(crate) fn buffer(self, buffer: Object) -> Option<(*mut u8, usize)> {
+    pub fn buffer(self, buffer: Object) -> Option<(*mut u8, usize)> {
         if buffer.is_null() {
             return None;
         }
@@ -191,7 +207,7 @@ impl Env {
         (!start.is_null()).then_some((start.cast(), len))
     }
 
-    pub(crate) fn clear_exception(self) -> bool {
+    pub fn clear_exception(self) -> bool {
         let check: unsafe extern "C" fn(*mut c_void) -> u8 = unsafe { self.function(EXCEPTION_CHECK) };
         let clear: unsafe extern "C" fn(*mut c_void) = unsafe { self.function(EXCEPTION_CLEAR) };
         let thrown = unsafe { check(self.raw()) } != 0;
@@ -209,13 +225,13 @@ impl Env {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Vm(*mut *const *const c_void);
+pub struct Vm(*mut *const *const c_void);
 
 unsafe impl Send for Vm {}
 unsafe impl Sync for Vm {}
 
 impl Vm {
-    pub(crate) fn new(raw: *mut c_void) -> Self {
+    pub fn new(raw: *mut c_void) -> Self {
         Self(raw.cast())
     }
 
@@ -223,21 +239,21 @@ impl Vm {
         unsafe { mem::transmute_copy::<*const c_void, F>(&*(*self.0).add(slot)) }
     }
 
-    pub(crate) fn env(self) -> Option<Env> {
+    pub fn env(self) -> Option<Env> {
         let get: unsafe extern "C" fn(*mut c_void, *mut *mut c_void, i32) -> i32 = unsafe { self.function(GET_ENV) };
         let mut env = ptr::null_mut();
 
         (unsafe { get(self.0.cast(), &raw mut env, VERSION) } == 0 && !env.is_null()).then(|| Env::new(env))
     }
 
-    pub(crate) fn attach(self) -> Option<Env> {
+    pub fn attach(self) -> Option<Env> {
         let attach: unsafe extern "C" fn(*mut c_void, *mut *mut c_void, *mut c_void) -> i32 = unsafe { self.function(ATTACH_CURRENT_THREAD) };
         let mut env = ptr::null_mut();
 
         (unsafe { attach(self.0.cast(), &raw mut env, ptr::null_mut()) } == 0 && !env.is_null()).then(|| Env::new(env))
     }
 
-    pub(crate) fn detach(self) {
+    pub fn detach(self) {
         let detach: unsafe extern "C" fn(*mut c_void) -> i32 = unsafe { self.function(DETACH_CURRENT_THREAD) };
         unsafe { detach(self.0.cast()) };
     }

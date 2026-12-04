@@ -3,7 +3,7 @@ use std::ffi::c_void;
 #[cfg(target_arch = "x86_64")]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub(crate) struct VaList {
+pub struct VaList {
     gp_offset: u32,
     fp_offset: u32,
     overflow: *const u8,
@@ -13,7 +13,7 @@ pub(crate) struct VaList {
 #[cfg(target_arch = "aarch64")]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub(crate) struct VaList {
+pub struct VaList {
     stack: *const u8,
     gr_top: *const u8,
     vr_top: *const u8,
@@ -24,28 +24,29 @@ pub(crate) struct VaList {
 #[cfg(any(target_arch = "arm", target_arch = "x86"))]
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub(crate) struct VaList {
+pub struct VaList {
     stack: *const u8,
 }
 
-pub(crate) type Raw = *mut VaList;
+pub type Raw = *mut VaList;
 
-pub(crate) struct Args(VaList);
+pub struct Args(VaList);
 
+#[allow(clippy::missing_safety_doc)]
 impl Args {
-    pub(crate) unsafe fn new(list: Raw) -> Self {
+    pub unsafe fn new(list: Raw) -> Self {
         Self(unsafe { list.read() })
     }
 
-    pub(crate) unsafe fn object(&mut self) -> *mut c_void {
+    pub unsafe fn object(&mut self) -> *mut c_void {
         unsafe { self.word().cast::<*mut c_void>().read() }
     }
 
-    pub(crate) unsafe fn int(&mut self) -> i32 {
+    pub unsafe fn int(&mut self) -> i32 {
         unsafe { self.word().cast::<i32>().read() }
     }
 
-    pub(crate) unsafe fn double(&mut self) -> f64 {
+    pub unsafe fn double(&mut self) -> f64 {
         unsafe { self.float().cast::<f64>().read() }
     }
 

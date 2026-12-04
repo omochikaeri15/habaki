@@ -1,13 +1,7 @@
 use std::{ptr, sync::OnceLock};
 
-use proxy::log;
+use proxy::{jni::{Env, Method, Object, Shared, Value}, log, varargs::Args};
 
-use super::{
-    jni::{Env, Method, Object, Shared, Value},
-    varargs::Args,
-};
-
-const COOLDOWN: &str = "localizationSelect";
 const NUMBERS: &[(&str, i32)] = &[("birthday_state", 1), ("limitAdTracking", 2), ("gdpr_adid", 1), ("gdpr_iid", 1), ("gdpr_privacy", 1)];
 const TRUTHS: &[&str] = &["agreement_accepted"];
 
@@ -21,7 +15,7 @@ static METHODS: OnceLock<Methods> = OnceLock::new();
 pub(crate) fn attach(env: Env, activity: Object) {
     METHODS.get_or_init(|| {
         resolve(env, activity).unwrap_or_else(|| {
-            log::warn("offline: SharedPreferences.getInt and getBoolean could not be resolved; the language cooldown and the consent flow stay");
+            log::warn("offline: SharedPreferences.getInt and getBoolean could not be resolved; the consent flow stays");
             Methods { get_int: Shared(ptr::null_mut()), get_boolean: Shared(ptr::null_mut()) }
         })
     });
@@ -50,12 +44,7 @@ pub(crate) fn watched(method: Method) -> bool {
 }
 
 pub(crate) fn answer(env: Env, mut args: Args) -> Option<i32> {
-    let (key, default) = unsafe { (args.object(), args.int()) };
-    let key = env.read_string(key)?;
-
-    if key.starts_with(COOLDOWN) {
-        return Some(default);
-    }
+    let key = env.read_string(unsafe { args.object() })?;
 
     NUMBERS.iter().find(|(name, _)| *name == key).map(|&(name, value)| {
         log::info(&format!("offline: preference {name} answered as {value}"));

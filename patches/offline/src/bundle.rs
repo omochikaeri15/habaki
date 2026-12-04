@@ -3,12 +3,9 @@ use std::{
     sync::OnceLock,
 };
 
-use proxy::log;
+use proxy::{jni::{Env, Method, Object, Shared}, log};
 
-use super::{
-    jni::{Env, Method, Object, Shared},
-    payload::{Source, Zip},
-};
+use super::{payload::{Source, Zip}};
 
 const FOLDER: &str = "habaki/download/";
 const STORE: &str = "store";

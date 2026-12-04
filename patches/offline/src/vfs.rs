@@ -6,9 +6,9 @@ use std::{
 };
 
 use libc::{FILE, SEEK_CUR, SEEK_END, SEEK_SET, pread64, stat as Stat};
-use proxy::log;
+use proxy::{image, imports, log};
 
-use super::{bundle, image, imports, payload};
+use super::{bundle, payload};
 
 const FOLDER: &str = "habaki/download";
 const STORE: &str = "habaki/download/store";
@@ -80,7 +80,7 @@ pub(crate) fn install() {
     ];
 
     for (name, hook) in hooks {
-        let patched = imports::redirect(base, name, hook);
+        let patched = imports::redirect(base, name, hook as usize);
         if patched == 0 {
             log::error(&format!("offline: the game's import of {name} was not found; payload files may be extracted as usual"));
         }

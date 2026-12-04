@@ -1,6 +1,6 @@
-use proxy::log;
+use proxy::{log, packs};
 
-use super::{calendar, packs};
+use super::calendar;
 
 const DEFAULT_RATES: [u32; 5] = [0, 7000, 2500, 500, 0];
 const WEEKDAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];

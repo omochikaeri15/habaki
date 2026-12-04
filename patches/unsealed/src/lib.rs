@@ -1,3 +1,6 @@
+#[cfg(target_os = "android")]
+mod checks;
+
 use proxy::{Build, Patch, Region};
 
 #[cfg(target_arch = "aarch64")]
@@ -12,6 +15,6 @@ const BUILDS: &[Build] = &[Build { id: "0d9a0ca4c0c48a0317b2f07a996910fc587c077e
 #[cfg(target_arch = "x86")]
 const BUILDS: &[Build] = &[Build { id: "5dceb1d1188b0bede090e70987aa823161a08844", region: Region::En, version: "15.7.0" }];
 
-pub const PATCH: Patch = Patch { name: "Pass-through", builds: BUILDS, ..Patch::DEFAULT };
+pub const PATCH: Patch = Patch { name: "Unsealed", required: true, editable: true, builds: BUILDS, ..Patch::DEFAULT };
 
-proxy::patch!(PATCH, |_, _| true);
+proxy::patch!(PATCH, checks::install);

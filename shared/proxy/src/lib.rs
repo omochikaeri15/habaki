@@ -1,9 +1,23 @@
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_os = "android")]
+pub mod cxx;
+#[cfg(target_os = "android")]
+pub mod image;
+#[cfg(target_os = "android")]
+pub mod imports;
+#[cfg(target_os = "android")]
+pub mod jni;
+#[cfg(target_os = "android")]
 pub mod log;
 mod note;
+#[cfg(target_os = "android")]
+pub mod packs;
 mod patch;
+#[cfg(target_os = "android")]
+pub mod slots;
+#[cfg(target_os = "android")]
+pub mod varargs;
 
 #[cfg(target_os = "android")]
 pub use android::{Member, Next, OnLoad, load, original};

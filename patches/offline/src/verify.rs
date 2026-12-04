@@ -1,6 +1,4 @@
-use proxy::{Build, log};
-
-use super::image;
+use proxy::{Build, image, log};
 
 struct Target {
     build: &'static str,

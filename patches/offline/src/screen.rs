@@ -1,8 +1,8 @@
 use std::sync::{Mutex, OnceLock};
 
-use proxy::{Build, log};
+use proxy::{Build, image, log};
 
-use super::{catalog, image, webview};
+use super::{catalog, webview};
 
 const PENDING: i32 = 2;
 const NO_PAGE: i32 = -1;

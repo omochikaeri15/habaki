@@ -1,6 +1,6 @@
-use proxy::{Build, log};
+use std::ffi::c_void;
 
-use super::image;
+use proxy::{Build, image, log};
 
 struct Patch {
     offset: usize,
@@ -60,23 +60,26 @@ const TABLE: &[Target] = &[
     },
 ];
 
-pub(crate) fn install(build: &Build) {
+pub(crate) fn install(build: &Build, _: *mut c_void) -> bool {
     let Some(target) = TABLE.iter().find(|target| target.build == build.id) else {
-        log::warn("offline: no download size check address for this build; replaced packs may be refused");
-        return;
+        log::error("unsealed: no pack check addresses for this build");
+        return false;
     };
 
     let Some(base) = image::base() else {
-        log::warn("offline: the game library's base could not be found; replaced packs may be refused");
-        return;
+        log::error("unsealed: the game library's base could not be found");
+        return false;
     };
 
     if !target.patches.iter().all(|patch| image::holds(base, patch.offset, patch.expected)) {
-        log::warn("offline: the pack checks do not match; replaced packs may be refused");
-        return;
+        log::error("unsealed: the pack checks do not match this build's code");
+        return false;
     }
 
     if !target.patches.iter().all(|patch| image::patch(base, patch.offset, patch.replacement)) {
-        log::warn("offline: the pack checks could not be patched completely");
+        log::error("unsealed: the pack checks could not be patched completely");
+        return false;
     }
+
+    true
 }

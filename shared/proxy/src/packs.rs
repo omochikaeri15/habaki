@@ -1,10 +1,9 @@
 use std::sync::OnceLock;
 
-use proxy::{Build, log};
-
 use super::{
+    Build,
     cxx::{Returned, Text},
-    image,
+    image, log,
 };
 
 const BEGIN: usize = size_of::<usize>();
@@ -87,20 +86,24 @@ struct Game {
 static GAME: OnceLock<Game> = OnceLock::new();
 static KEY: OnceLock<Opaque> = OnceLock::new();
 
-pub(crate) fn install(build: &Build) {
+pub fn install(build: &Build) {
+    if GAME.get().is_some() {
+        return;
+    }
+
     let Some(at) = TABLE.iter().find(|at| at.build == build.id) else {
-        log::warn("offline: no file layer addresses for this build; generated pages have no unit data");
+        log::warn("no game file layer addresses for this build; game files cannot be read through the game");
         return;
     };
 
     let Some(base) = image::base() else {
-        log::warn("offline: the game library's base could not be found; generated pages have no unit data");
+        log::warn("the game library's base could not be found; game files cannot be read through the game");
         return;
     };
 
     let all = [at.registry, at.lookup, at.lookup_alt, at.cbc, at.key, at.ecb].iter().all(|(offset, head)| image::holds(base, *offset, head));
     if !all {
-        log::warn("offline: the game's file layer does not match; generated pages have no unit data");
+        log::warn("the game's file layer does not match this build; game files cannot be read through the game");
         return;
     }
 
@@ -114,7 +117,7 @@ pub(crate) fn install(build: &Build) {
     };
 
     if GAME.set(game).is_err() {
-        log::warn("offline: the file layer was installed twice");
+        log::warn("the game's file layer was set up twice at once");
     }
 }
 
@@ -129,7 +132,7 @@ fn bytes_of(data: Returned) -> Option<Vec<u8>> {
     Some(unsafe { std::slice::from_raw_parts(begin as *const u8, end - begin) }.to_vec())
 }
 
-pub(crate) fn read(name: &str) -> Option<Vec<u8>> {
+pub fn read(name: &str) -> Option<Vec<u8>> {
     let game = GAME.get()?;
     let text = Text::long(name.as_bytes());
     let registry = unsafe { (game.registry)() };

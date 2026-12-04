@@ -1,5 +1,5 @@
 [package]
-name = "passthrough"
+name = "polyglot"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true

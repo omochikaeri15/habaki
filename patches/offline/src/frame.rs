@@ -7,9 +7,9 @@ use std::{
     },
 };
 
-use proxy::{Build, log};
+use proxy::{Build, image, jni::Vm, log, slots};
 
-use super::{ads, image, inquiry, jni::Vm, screen, special, table, transport, webview};
+use super::{ads, inquiry, screen, special, transport, webview};
 
 type Step = unsafe extern "C" fn(*mut c_void) -> usize;
 type Settle = unsafe extern "C" fn(*mut c_void);
@@ -67,8 +67,8 @@ pub(crate) fn install(build: &Build, vm: *mut c_void) {
     }
     VM.store(vm, Ordering::Release);
 
-    let process = table::write((base + at.process_slot) as *mut *const c_void, process_hook as Step as *const c_void);
-    let draw = table::write((base + at.draw_slot) as *mut *const c_void, draw_hook as Step as *const c_void);
+    let process = slots::write((base + at.process_slot) as *mut *const c_void, process_hook as Step as *const c_void);
+    let draw = slots::write((base + at.draw_slot) as *mut *const c_void, draw_hook as Step as *const c_void);
     if !process || !draw {
         log::warn("offline: the application's frame methods could not be taken over; web pages close one frame late");
     }

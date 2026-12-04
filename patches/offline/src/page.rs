@@ -1,8 +1,6 @@
 use std::sync::Mutex;
 
-use proxy::log;
-
-use super::packs;
+use proxy::{log, packs};
 
 static PICTURES: Mutex<Vec<(String, Option<String>)>> = Mutex::new(Vec::new());
 

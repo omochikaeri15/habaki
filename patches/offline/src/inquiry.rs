@@ -7,14 +7,9 @@ use std::{
     },
 };
 
-use proxy::{Build, log};
+use proxy::{Build, image, jni::{Env, Method, Object, Shared}, log, varargs::Args};
 
-use super::{
-    image,
-    jni::{Env, Method, Object, Shared},
-    screen,
-    varargs::Args,
-};
+use super::screen;
 
 const LOCALIZE: &std::ffi::CStr = c"localize";
 const LOCALIZE_SIGNATURE: &std::ffi::CStr = c"(Ljava/lang/String;)Ljava/lang/String;";

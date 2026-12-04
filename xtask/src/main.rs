@@ -58,7 +58,7 @@ fn main() {
         Some("compile") => compile(&args[1..]),
         Some("pack") => pack(&args[1..]),
         _ => {
-            eprintln!("Use 'cargo compile [patch...]' or 'cargo pack <patch...>'.");
+            eprintln!("Use 'cargo compile [patch...]' or 'cargo pack <patch...> [--name <file>]'.");
             exit(2);
         }
     }
@@ -107,7 +107,9 @@ fn compile(wanted: &[String]) {
     }
 }
 
-fn pack(wanted: &[String]) {
+fn pack(args: &[String]) {
+    let (wanted, name) = pack_arguments(args);
+
     if wanted.is_empty() {
         fail("name the patches to pack, e.g. 'cargo pack offline'");
     }
@@ -116,16 +118,20 @@ fn pack(wanted: &[String]) {
         fail(&format!("'{twice}' is named twice"));
     }
 
-    let workspace = workspace(wanted);
+    let workspace = workspace(&wanted);
     let members: Vec<&(String, PathBuf)> = wanted.iter().filter_map(|name| workspace.patches.iter().find(|(patch, _)| patch == name)).collect();
     let label = wanted.join("+");
+    let file = name.unwrap_or_else(|| match wanted.len() {
+        1 => wanted[0].clone(),
+        count => format!("{}+{}", wanted[0], count - 1),
+    });
     let libraries = link(&workspace, &members, &label);
 
     let instructions = instructions(&libraries).unwrap_or_else(|problem| fail(&format!("{label}: {problem}")));
     let mut entries: Vec<(String, &[u8])> = vec![(INSTRUCTIONS.to_string(), instructions.as_bytes())];
     entries.extend(libraries.iter().map(|(target, bytes, _)| (format!("{}.so", target.abi), bytes.as_slice())));
 
-    let out = workspace.root.join(OUTPUT).join(format!("{label}.{EXTENSION}"));
+    let out = workspace.root.join(OUTPUT).join(format!("{file}.{EXTENSION}"));
     fs::create_dir_all(workspace.root.join(OUTPUT)).expect("Failed to create the output folder");
     fs::write(&out, bundle(&entries)).expect("Failed to write the patch file");
 
@@ -133,6 +139,33 @@ fn pack(wanted: &[String]) {
     for line in instructions.lines() {
         println!("    {line}");
     }
+}
+
+fn pack_arguments(args: &[String]) -> (Vec<String>, Option<String>) {
+    let mut wanted = Vec::new();
+    let mut name = None;
+    let mut rest = args.iter();
+
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--name" => {
+                let Some(value) = rest.next() else {
+                    fail("'--name' needs a file name, e.g. 'cargo pack offline unsealed --name offline-full'");
+                };
+                let value = value.strip_suffix(&format!(".{EXTENSION}")).unwrap_or(value);
+                if value.is_empty() || value.contains(['/', '\\']) || value.starts_with('.') {
+                    fail(&format!("'{value}' cannot be a file name in {OUTPUT}/"));
+                }
+                if name.replace(value.to_string()).is_some() {
+                    fail("'--name' is given twice");
+                }
+            }
+            flag if flag.starts_with("--") => fail(&format!("'{flag}' is not an option of 'cargo pack'; the only one is '--name'")),
+            patch => wanted.push(patch.to_string()),
+        }
+    }
+
+    (wanted, name)
 }
 
 fn link(workspace: &Workspace, members: &[&(String, PathBuf)], label: &str) -> Vec<(&'static Target, Vec<u8>, String)> {

@@ -1,8 +1,6 @@
 use std::sync::OnceLock;
 
-use proxy::log;
-
-use super::packs;
+use proxy::{log, packs};
 
 const FILE: &str = "boost.tsv";
 

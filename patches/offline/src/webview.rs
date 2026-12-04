@@ -8,14 +8,9 @@ use std::{
     },
 };
 
-use proxy::log;
+use proxy::{jni::{Env, Method, Object, Shared, Value}, log, varargs::Args};
 
-use super::{
-    club, gacha,
-    jni::{Env, Method, Object, Shared, Value},
-    stage,
-    varargs::Args,
-};
+use super::{club, gacha, stage};
 
 const PAGES: &[(&str, &str)] = &[
     ("/license_agree.html", "ponos-api://function?agree=1"),
