@@ -1,113 +1,100 @@
 # Formats
-These files let a mod decide the offline schedule instead of leaving it to chance.
+Mod files for the offline schedule, the mailbox and the boosts. Each is optional; without it, the patch generates its area itself.
 
-The patch reads `banner.tsv`, `event.tsv`, `mission.tsv`, `bonus.tsv`, `login.tsv`, `gift.tsv` and `boost.tsv` when they are there, and makes the rest up on its own when they are not.
-
-Each line is one entry. Columns are separated by tabs. Lines starting with `#` are notes and are skipped, and so are empty lines.
-
-A file that is there takes over its whole area: the patch then runs only what the file lists, and nothing of its own there. A file with no entries runs nothing.
+Columns are tab-separated. Lines starting with `#` and empty lines are skipped. A file replaces its whole area; an empty file runs nothing. `boost.tsv` is the exception (see there).
 
 ## When
-The first two columns of every line in `banner.tsv`, `event.tsv`, `mission.tsv`, `bonus.tsv`, `login.tsv` and `gift.tsv` say when it runs.
+Lines of `banner.tsv`, `event.tsv`, `mission.tsv`, `bonus.tsv`, `login.tsv` and `gift.tsv` start with `repeat` and `when`.
 
 | repeat | when | runs |
 |---|---|---|
-| `once` | `20261201-20261215` | from the first date to the last, once |
-| `yearly` | `1201-1225` | every year, from the first month and day to the last |
-| `monthly` | `1-7` | every month, from the first day to the last |
+| `once` | `20261201-20261215` | between the two dates |
+| `yearly` | `1201-1225` | every year, between the two month-days |
+| `monthly` | `1-7` | every month, between the two days |
 | `weekly` | `sat,sun` | on those weekdays: `sun`, `mon`, `tue`, `wed`, `thu`, `fri`, `sat` |
-| `always` | `-` | all the time |
+| `always` | `-` | always |
 
-`when` can end with the hours it runs, after a space: `HH:MM-HH:MM`, several separated by commas. The end is left out, so `11:00-14:00` stops at 14:00, and `24:00` is midnight. Hours stay within one day.
+`when` can end with hours after a space: `HH:MM-HH:MM`, comma-separated, end excluded, `24:00` allowed, within one day.
 
 | repeat | when | runs |
 |---|---|---|
-| `weekly` | `sat,sun 11:00-14:00` | on Saturdays and Sundays, from 11:00 to 14:00 |
-| `always` | `- 07:00-11:00,19:00-23:00` | every morning and every evening |
-| `monthly` | `1-7 12:00-12:02` | for two minutes at noon, the first seven days of every month |
+| `weekly` | `sat,sun 11:00-14:00` | Saturdays and Sundays, 11:00 to 14:00 |
+| `always` | `- 07:00-11:00,19:00-23:00` | every morning and evening |
+| `monthly` | `1-7 12:00-12:02` | 12:00 to 12:02 on days 1 to 7 |
 
-To run other hours on other days, write one line for each.
-
-Days change at 11:00, like the game's own events, except on lines with hours: those follow the calendar, so their days change at midnight. Dates and hours are the device's.
+Other hours on other days need one line each. Days change at 11:00, or at midnight on lines with hours. Times are the device's.
 
 ## banner.tsv
-Replaces every banner and capsule: the random ones, the collabs, the seasonal ones and the permanent ones. The normal gacha goes too, unless a `normal` line brings it back.
+Replaces every banner and capsule, the normal gacha included (see `normal`).
 
 `repeat` `when` `type` ...
 
 - `banner` `slot` `set` `rates` `text`
-  - `slot` is where the banner shows: `0` to `3` for the four running banners, `4` and `5` for the permanent spots.
-  - `set` is the banner's set ID from the game's data.
-  - `rates` is optional: five numbers separated by commas, out of 10000, for normal, rare, super rare, uber rare and legend rare. Leave it out, or write `-`, for `0,7000,2500,500,0`.
-  - `text` is optional: the line shown under the banner. Leave it out for none.
-- `capsule` `position` `set` `rates`
-  - An event capsule, the kind paid with special items. `position` is its place in the list, from `0`.
-- `none` `text`
-  - Turns the gacha off while it runs, the normal gacha included, and hides the tickets the player holds. `text` is optional: the line shown instead. Leave it out for "This mod does not support the gacha system."
-- `normal`
-  - Brings the normal gacha back while it runs.
+  - `slot`: `0` to `3` for the running banners, `4` and `5` for the permanent spots.
+  - `set`: set ID.
+  - `rates`: optional. Normal, rare, super rare, uber rare and legend rare out of 10000, comma-separated. Empty or `-` is `0,7000,2500,500,0`.
+  - `text`: optional. The line under the banner.
+- `capsule` `position` `set` `rates`: an event capsule, paid with special items. `position` counts from `0`.
+- `none` `text`: the gacha is off, the normal gacha included, and held tickets are hidden. `text` is optional and replaces "This mod does not support the gacha system."
+- `normal`: the normal gacha is on.
 
 ## event.tsv
-Replaces every stage event: the random ones, the collabs, the weekly, monthly and yearly ones, the seasonal and the periodic ones. Without the file, five to ten random events run at once beside the regular ones.
+Replaces every stage event. Without it, five to ten random events run beside the regular ones.
 
 `repeat` `when` `ids`
 
-- `ids` is one or more IDs separated by commas. Most are stage map IDs. They are switched on together.
+- `ids`: comma-separated IDs, mostly stage map IDs, switched on together.
 
 ## mission.tsv
-Replaces every mission set the patch runs on its own: the monthly and yearly ones and the random ones. Missions that belong to an event's own row stay with that event.
+Replaces the monthly, yearly and random mission sets. An event's own missions stay with it.
 
 `repeat` `when` `ids`
 
-- `ids` is one or more mission IDs separated by commas, from the game's data: `9000` up for event missions, `17000` to `17008` for the monthly ones.
+- `ids`: comma-separated mission IDs. `9000` and up are event missions, `17000` to `17008` monthly ones.
 
 ## bonus.tsv
-Replaces Meow-nesday, the random bonuses and the starter special. Without the file, Meow-nesday runs every Wednesday, half energy and treasure chance up come now and then, half XP rarely, and the starter special now and then.
+Replaces Meow-nesday, the random bonuses and the starter special. Without it: Meow-nesday every Wednesday, half energy and treasure chance up now and then, half XP rarely, the starter special now and then.
 
 `repeat` `when` `bonus` `maps`
 
-- `bonus` is one of:
-  - `meownesday`: the Wednesday package, as the game runs it: half XP on one unit, half energy on its stages, treasure chance up on the story chapters.
+- `bonus`:
+  - `meownesday`: the Wednesday package: half XP on one unit, half energy on its stages, treasure chance up on the story chapters.
   - `energy`: half energy on `maps`.
-  - `xp`: half price on upgrades. Takes no `maps`.
+  - `xp`: half-price upgrades. No `maps`.
   - `treasure`: treasure chance up on `maps`.
-  - `special`: the starter special, offered while the line runs until the player uses it. Takes no `maps`. Once used, it comes back the next time the line runs: the next day for `weekly` and `always` lines, the next window for a line with hours.
-- `maps` is optional: stage map IDs separated by commas. `-1`, `-2` and `-3` stand for the Empire of Cats, Into the Future and Cats of the Cosmos chapters. Leave it out for the stages Meow-nesday uses.
-
-To have Meow-nesday on the 22nd as well, add a `monthly` `22-22` `meownesday` line. To never have it, leave it out. The same goes for the starter special: with the file there and no `special` line, it is never offered.
+  - `special`: the starter special, offered while the line runs until it is used. No `maps`. After use it returns on the line's next run: the next day for `weekly` and `always`, the next window for a line with hours.
+- `maps`: optional. Comma-separated stage map IDs; `-1`, `-2` and `-3` are the Empire of Cats, Into the Future and Cats of the Cosmos chapters. Empty is the stages Meow-nesday uses.
 
 ## login.tsv
-Replaces every login reward the patch adds on its own: the seasonal and collab ones. The everyday gifts stay: Meow Meow Day on the 22nd, the Meow-nesday gift, the welcome back rewards and the Officers' Club stamps.
+Replaces the seasonal and collab login rewards. Always kept: Meow Meow Day on the 22nd, the Meow-nesday gift, the welcome back rewards and the Officers' Club stamps.
 
 `repeat` `when` `login`
 
-- `login` is a login reward ID from the game's data: `900` to `999`, or from `35000` up.
+- `login`: login reward ID, `900` to `999` or `35000` and up.
 
 ## gift.tsv
-Fills the mailbox. Without the file, the mailbox stays empty.
+Fills the mailbox. Without it, the mailbox is empty.
 
 `repeat` `when` `rewards` `title` `body`
 
-- Each run of a line is one gift. It waits in the mailbox until the player claims it or the run ends. A `weekly` line gives one on each of its days, a `monthly` or `yearly` line one each time it comes round, `once` and `always` one in all. A line with hours gives one in each window.
-- `rewards` is one or more `kind:id:amount` separated by commas. `amount` is optional, 1 when left out.
-  - `item`: an item, by its server ID, the `SeverID` column of the game's `Gatyaitembuy.csv`: `200` is Cat Food, `202` a Cat Ticket, `203` a Rare Ticket.
-  - `unit`: a cat, by unit ID. Takes no `amount`. A cat the player already has stays as it is.
-  - `form`: a cat's true form, by unit ID. Takes no `amount`.
-  - `orb`: talent orbs, by their place in the game's `equipmentlist.json`, from `0`.
-- `title` is the gift's name in the mailbox. `body` is optional: the text under it.
+- Each run of a line is one gift, kept until claimed or until the run ends: one per day for `weekly`, one per occurrence for `monthly` and `yearly`, one in all for `once` and `always`, one per window for a line with hours.
+- `rewards`: comma-separated `kind:id:amount`. `amount` is optional, 1 when left out.
+  - `item`: an item by server ID, the `SeverID` column of `Gatyaitembuy.csv`: `200` Cat Food, `202` Cat Ticket, `203` Rare Ticket.
+  - `unit`: a cat by unit ID. No `amount`. A cat already owned is unchanged.
+  - `form`: a cat's true form by unit ID. No `amount`.
+  - `orb`: talent orbs by their place in `equipmentlist.json`, from `0`.
+- `title`: the gift's name. `body`: optional, the text under it.
 
-A gift naming an item, cat or orb the game does not have is left out.
+A gift naming an item, cat or orb the game doesn't have is skipped.
 
 ## boost.tsv
-Turns the Officers' Club, ad rewards and the daily Cat Ticket on or off.
+On and off switches. A switch that isn't listed, or the whole file missing, is `on`.
 
 `boost` `on` or `off`
 
-- `club`: the Officers' Club. `on`: the button that offers to buy it turns it on and off instead, and members get its login stamps. `off`: that button shows "This mod does not support the officers club system." and the club stays off.
-- `ad`: rewarded ads. `on`: every ad reward is given at once, without an ad. `off`: the game finds no ad to show, so no ad rewards are given.
-- `ticket`: the daily Cat Ticket. `on`: one free Cat Ticket every day, at the first login after midnight. `off`: none.
-
-Unlike the other files, a boost this file leaves out stays on, and so does everything without the file.
+- `club`: the Officers' Club. `on`: bought with the Buy Gold Pass button; members get its login stamps. `off`: that button shows "This mod does not support the officers club system." and there is no club.
+- `ad`: rewarded ads. `on`: rewards without the ad. `off`: no ad rewards.
+- `ticket`: the daily Cat Ticket. `on`: one at the first login after midnight. `off`: none.
 
 ## Examples
-`banner.tsv`, `event.tsv`, `mission.tsv`, `bonus.tsv`, `login.tsv`, `gift.tsv` and `boost.tsv` beside this file show every form.
+`banner.tsv`, `event.tsv`, `mission.tsv`, `bonus.tsv`, `login.tsv`, `gift.tsv` and `boost.tsv` beside this file.
