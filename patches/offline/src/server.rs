@@ -2,7 +2,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::{
     boost::{self, Boost},
-    calendar, club, gifts, overrides,
+    calendar,
+    club::{self, Membership},
+    gifts, overrides,
     schedule::{self, Boosts},
 };
 
@@ -141,15 +143,17 @@ fn events(path: &str) -> Answer {
 
 fn club(path: &str) -> Answer {
     match (path.rsplit('/').next(), club::member()) {
-        (Some(page @ ("info.php" | "check.php")), Some((start, end))) => json(200, &membership(page == "check.php", start, end)),
+        (Some(page @ ("info.php" | "check.php")), Some(member)) => json(200, &membership(page == "check.php", &member)),
         (Some("info.php" | "check.php"), None) => Answer::Reply { code: 404, kind: JSON, headers: Vec::new(), body: Vec::new() },
         _ => Answer::Fail,
     }
 }
 
-fn membership(check: bool, start: u64, end: u64) -> String {
-    let extension = if check { r#","isExtension":true"# } else { "" };
-    format!(r#"{{"clubId":0,"accumulationCount":1,"validPeriod":{{"total":{{"startTimestamp":{start},"endTimestamp":{end}}}}}{extension}}}"#)
+fn membership(check: bool, member: &Membership) -> String {
+    let period = |(start, end): (u64, u64)| format!(r#"{{"startTimestamp":{start},"endTimestamp":{end}}}"#);
+    let next = member.next.map_or_else(String::new, |next| format!(r#","next":{}"#, period(next)));
+    let extension = if check { format!(r#","isExtension":{}"#, member.renewable) } else { String::new() };
+    format!(r#"{{"clubId":0,"accumulationCount":{},"validPeriod":{{"total":{},"now":{}{next}}}{extension}}}"#, member.count, period(member.total), period(member.now))
 }
 
 fn json(code: i32, body: &str) -> Answer {

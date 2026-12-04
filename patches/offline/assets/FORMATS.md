@@ -92,7 +92,7 @@ On and off switches. A switch that isn't listed, or the whole file missing, is `
 
 `boost` `on` or `off`
 
-- `club`: the Officers' Club. `on`: bought with the Buy Gold Pass button; members get its login stamps. `off`: that button shows "This mod does not support the officers club system." and there is no club.
+- `club`: the Officers' Club. `on`: Buy Gold Pass gives 30 days, Renew in the last 3 days adds 30 more, and members get its login stamps. `off`: that button shows "This mod does not support the officers club system." and there is no club.
 - `ad`: rewarded ads. `on`: rewards without the ad. `off`: no ad rewards.
 - `ticket`: the daily Cat Ticket. `on`: one at the first login after midnight. `off`: none.
 

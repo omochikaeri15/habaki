@@ -4,7 +4,7 @@ Makes the cat game fully offline. Nothing reaches the game's servers, and the ga
 - Banners, events, missions, bonuses and login rewards run on a schedule generated on the device.
 - Ad rewards are given without the ad.
 - One free Cat Ticket every day.
-- The Officers' Club is bought with the Buy Gold Pass button.
+- Officers' Club: Buy Gold Pass gives 30 days; Renew, in the last 3 days, adds 30 more.
 - No web page or network dialog opens.
 - Downloaded data is read from the bundled store; nothing is unpacked a second time.
 - Mod files can replace the schedule, fill the mailbox, and turn the club, ad rewards and the daily ticket off: `assets/FORMATS.md`.

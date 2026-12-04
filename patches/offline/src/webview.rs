@@ -494,7 +494,7 @@ fn open(state: &mut State, handle: i32, url: String) -> bool {
 
     let answer = if url.contains(CLUB) && url.contains(GOLD_PASS) {
         CLUB_FLIP.store(true, Ordering::Release);
-        log::info(&format!("offline: club page in WebView {handle} flips the club and is closed without loading"));
+        log::info(&format!("offline: Gold Pass page in WebView {handle} buys or renews the club and is closed without loading"));
         CLOSE
     } else if let Some(&(page, answer)) = PAGES.iter().find(|(page, _)| url.contains(page)) {
         log::info(&format!("offline: consent page {page} in WebView {handle} is answered without loading"));
