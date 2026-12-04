@@ -8,4 +8,4 @@ Use it to check that a game build loads patches at all, before porting anything 
 |---|---|---|
 | 15.7.0 | EN | `arm64`, `armv7`, `x86_64`, `x86` |
 
-Not required: on any other build it is skipped, and the game stays vanilla.
+Not required: on any other build it is skipped with a message, and the game stays vanilla.

@@ -10,4 +10,4 @@ Pack it together with other patches, e.g. `cargo pack offline unsealed`.
 |---|---|---|
 | 15.7.0 | EN | `arm64`, `armv7`, `x86_64`, `x86` |
 
-Required: it is never installed on any other build, and if its checks cannot be turned off the game stops, rather than run on packs it would refuse.
+Required: it is never installed on any other build, and if its checks cannot be turned off the game shows a message and closes, rather than run on packs it would refuse.

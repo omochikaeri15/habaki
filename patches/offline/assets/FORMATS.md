@@ -25,14 +25,15 @@ Replaces every banner and capsule: the random ones, the collabs, the seasonal on
 
 `repeat` `when` `type` ...
 
-- `banner` `slot` `set` `rates`
+- `banner` `slot` `set` `rates` `text`
   - `slot` is where the banner shows: `0`, `1` or `2` for the three running banners, `4` and `5` for the permanent spots.
   - `set` is the banner's set ID from the game's data.
-  - `rates` is optional: five numbers separated by commas, out of 10000, for normal, rare, super rare, uber rare and legend rare. Leave it out for `0,7000,2500,500,0`.
+  - `rates` is optional: five numbers separated by commas, out of 10000, for normal, rare, super rare, uber rare and legend rare. Leave it out, or write `-`, for `0,7000,2500,500,0`.
+  - `text` is optional: the line shown under the banner. Leave it out for none.
 - `capsule` `position` `set` `rates`
   - An event capsule, the kind paid with special items. `position` is its place in the list, from `0`.
-- `none`
-  - Turns the gacha off while it runs, with "This mod does not support the gacha system."
+- `none` `text`
+  - Turns the gacha off while it runs. `text` is optional: the line shown instead. Leave it out for "This mod does not support the gacha system."
 
 ## event.tsv
 Replaces every stage event: the random ones, the collabs, the weekly, monthly and yearly ones, the seasonal and the periodic ones. Without the file, three to six random events run at once beside the regular ones.

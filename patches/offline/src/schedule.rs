@@ -127,20 +127,20 @@ fn active(entries: &[Entry], day: i64) -> impl Iterator<Item = (&Content, Run)> 
     entries.iter().filter_map(move |entry| entry.when.run(day).map(|(start, end)| (&entry.content, Run { start, end })))
 }
 
-fn file_slots(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, entries: &[Entry]) -> Vec<(usize, Shown)> {
-    let mut chosen: Vec<(usize, Shown)> = active(entries, now.day)
+fn file_slots<'a>(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, entries: &'a [Entry]) -> Vec<(usize, Shown, &'a str)> {
+    let mut chosen: Vec<(usize, Shown, &str)> = active(entries, now.day)
         .filter_map(|(content, run)| match content {
-            Content::Banner { slot, set, rates } => Some((*slot, Shown { set: *set, rates: *rates, run, draw: Draw::Plain })),
+            Content::Banner { slot, set, rates, text } => Some((*slot, Shown { set: *set, rates: *rates, run, draw: Draw::Plain }, text.as_str())),
             _ => None,
         })
         .collect();
 
     let mut seasonal = overrides(catalog, collabs, spans, now.day).into_iter();
     for slot in (0..SLOTS).rev() {
-        if !chosen.iter().any(|(taken, _)| *taken == slot)
+        if !chosen.iter().any(|(taken, ..)| *taken == slot)
             && let Some(shown) = seasonal.next()
         {
-            chosen.push((slot, shown));
+            chosen.push((slot, shown, ""));
         }
     }
 
@@ -362,16 +362,16 @@ fn gatya(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file
 
     let running = match &file.banners {
         Some(entries) => file_slots(catalog, now, collabs, spans, entries),
-        None => slots(catalog, now, collabs, spans).into_iter().enumerate().collect(),
+        None => slots(catalog, now, collabs, spans).into_iter().enumerate().map(|(slot, shown)| (slot, shown, "")).collect(),
     };
-    for (slot, shown) in running {
-        gatya_row(&mut rows, Row { kind: RARE, slot, shown, price: PRICE, version: VERSION, message: "" });
+    for (slot, shown, message) in running {
+        gatya_row(&mut rows, Row { kind: RARE, slot, shown, price: PRICE, version: VERSION, message });
     }
 
     if let Some(entries) = &file.banners {
         for (content, run) in active(entries, now.day) {
             match content {
-                Content::NoGacha => gatya_row(&mut rows, Row { kind: RARE, slot: 0, shown: Shown { set: 0, rates: [0, 10_000, 0, 0, 0], run, draw: Draw::Plain }, price: PRICE, version: GATE, message: NO_GACHA }),
+                Content::NoGacha { text } => gatya_row(&mut rows, Row { kind: RARE, slot: 0, shown: Shown { set: 0, rates: [0, 10_000, 0, 0, 0], run, draw: Draw::Plain }, price: PRICE, version: GATE, message: if text.is_empty() { NO_GACHA } else { text } }),
                 Content::Capsule { position, set, rates } => gatya_row(&mut rows, Row { kind: CAPSULE, slot: *position, shown: Shown { set: *set, rates: *rates, run, draw: Draw::Plain }, price: 0, version: VERSION, message: "" }),
                 _ => {}
             }
@@ -406,13 +406,13 @@ fn gatya(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file
     wrap(rows)
 }
 
-struct Row {
+struct Row<'a> {
     kind: u32,
     slot: usize,
     shown: Shown,
     price: u32,
     version: &'static str,
-    message: &'static str,
+    message: &'a str,
 }
 
 fn gatya_row(rows: &mut String, row: Row) {

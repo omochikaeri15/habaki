@@ -8,4 +8,4 @@ Banners, events, missions, bonuses and login rewards run on a schedule the patch
 |---|---|---|
 | 15.7.0 | EN | `arm64`, `armv7`, `x86_64`, `x86` |
 
-Required: it is never installed on any other build.
+Required: it is never installed on any other build. If it ends up on one anyway, the game shows a message and closes.

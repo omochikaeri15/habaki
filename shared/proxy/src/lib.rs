@@ -12,6 +12,8 @@ pub mod jni;
 pub mod log;
 mod note;
 #[cfg(target_os = "android")]
+mod notice;
+#[cfg(target_os = "android")]
 pub mod packs;
 mod patch;
 #[cfg(target_os = "android")]

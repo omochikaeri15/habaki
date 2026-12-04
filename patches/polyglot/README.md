@@ -8,4 +8,4 @@ Pack it together with other patches, e.g. `cargo pack offline polyglot`.
 |---|---|---|
 | 15.7.0 | EN | `arm64`, `armv7`, `x86_64`, `x86` |
 
-Not required: on any other build it is skipped, and the game keeps its cooldown.
+Not required: on any other build it is skipped with a message, and the game keeps its cooldown.

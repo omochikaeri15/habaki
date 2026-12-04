@@ -23,9 +23,9 @@ pub(crate) enum Perk {
 }
 
 pub(crate) enum Content {
-    Banner { slot: usize, set: u32, rates: [u32; 5] },
+    Banner { slot: usize, set: u32, rates: [u32; 5], text: String },
     Capsule { position: usize, set: u32, rates: [u32; 5] },
-    NoGacha,
+    NoGacha { text: String },
     Ids(Vec<u32>),
     Login(u32),
     Bonus { perk: Perk, maps: Vec<i32> },
@@ -99,13 +99,17 @@ fn ids(cell: &str) -> Option<Vec<u32>> {
 }
 
 fn rates(cell: Option<&&str>) -> Option<[u32; 5]> {
-    cell.filter(|cell| !cell.is_empty()).map_or(Some(DEFAULT_RATES), |cell| ids(cell)?.try_into().ok())
+    cell.filter(|cell| !cell.is_empty() && **cell != "-").map_or(Some(DEFAULT_RATES), |cell| ids(cell)?.try_into().ok())
+}
+
+fn text(cell: Option<&&str>) -> String {
+    cell.map_or_else(String::new, |cell| (*cell).to_owned())
 }
 
 fn banner(cells: &[&str]) -> Option<Content> {
     match *cells.first()? {
-        "none" => Some(Content::NoGacha),
-        "banner" => Some(Content::Banner { slot: cells.get(1)?.parse().ok()?, set: cells.get(2)?.parse().ok()?, rates: rates(cells.get(3))? }),
+        "none" => Some(Content::NoGacha { text: text(cells.get(1)) }),
+        "banner" => Some(Content::Banner { slot: cells.get(1)?.parse().ok()?, set: cells.get(2)?.parse().ok()?, rates: rates(cells.get(3))?, text: text(cells.get(4)) }),
         "capsule" => Some(Content::Capsule { position: cells.get(1)?.parse().ok()?, set: cells.get(2)?.parse().ok()?, rates: rates(cells.get(3))? }),
         _ => None,
     }

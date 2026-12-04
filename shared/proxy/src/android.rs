@@ -8,7 +8,7 @@ use std::{
 
 use libc::{PT_LOAD, PT_NOTE, RTLD_NOLOAD, RTLD_NOW, dl_iterate_phdr, dl_phdr_info, dlerror, dlopen, dlsym};
 
-use super::{Build, Patch, log};
+use super::{Build, Patch, log, notice};
 
 const ORIGINAL: &CStr = c"libponos-lib.so";
 const ENTRY: &CStr = c"JNI_OnLoad";
@@ -28,6 +28,18 @@ pub enum Next {
     Return(i32),
 }
 
+enum Outcome {
+    Installed,
+    Skipped(String, &'static str),
+    Stopped(String, &'static str),
+}
+
+impl Outcome {
+    fn failed(required: bool, name: String, reason: &'static str) -> Self {
+        if required { Self::Stopped(name, reason) } else { Self::Skipped(name, reason) }
+    }
+}
+
 pub fn load(members: &[Member], vm: *mut c_void) -> Next {
     let name = members.iter().map(|member| member.patch.name).collect::<Vec<_>>().join(" + ");
     let required = members.iter().any(|member| member.patch.required);
@@ -42,7 +54,7 @@ pub fn load(members: &[Member], vm: *mut c_void) -> Next {
     let id = (!entry.is_null()).then(|| build_id(entry as usize)).flatten();
     let build = id.as_deref().and_then(|id| shared(members, id));
 
-    let ready = match (build, id.as_deref()) {
+    let outcome = match (build, id.as_deref()) {
         (Some(build), _) => {
             let label = format!("build {} ({} {})", build.id, build.region.code(), build.version);
             install(members, build, vm, &name, &label)
@@ -56,24 +68,27 @@ pub fn load(members: &[Member], vm: *mut c_void) -> Next {
                 log::warn(&format!("{text}, the game runs without the patch"));
             }
 
-            false
+            Outcome::failed(required, name, notice::UNSUPPORTED)
         }
         (None, None) => {
             log::error(&format!("{name}: the game library's build ID could not be read"));
-            false
+            Outcome::failed(required, name, notice::UNREADABLE)
         }
     };
 
-    if !ready && required {
-        log::error(&format!("{name}: the patch is required, so the game stops here"));
-        return Next::Return(JNI_ERR);
-    }
+    let forward = || if entry.is_null() { Next::Return(JNI_VERSION_1_6) } else { Next::Forward(unsafe { mem::transmute::<*mut c_void, OnLoad>(entry) }) };
 
-    if entry.is_null() {
-        return Next::Return(JNI_VERSION_1_6);
+    match outcome {
+        Outcome::Installed => forward(),
+        Outcome::Skipped(names, reason) => {
+            notice::warn(vm, &names, reason);
+            forward()
+        }
+        Outcome::Stopped(names, reason) => {
+            log::error(&format!("{names}: the patch is required, so the game stops here"));
+            Next::Return(if notice::stop(vm, &names, reason) { JNI_VERSION_1_6 } else { JNI_ERR })
+        }
     }
-
-    Next::Forward(unsafe { mem::transmute::<*mut c_void, OnLoad>(entry) })
 }
 
 fn shared<'a>(members: &'a [Member], id: &[u8]) -> Option<&'a Build> {
@@ -82,29 +97,29 @@ fn shared<'a>(members: &'a [Member], id: &[u8]) -> Option<&'a Build> {
     members.iter().all(|member| member.patch.builds.iter().any(|build| build.matches(id))).then_some(build)
 }
 
-fn install(members: &[Member], build: &Build, vm: *mut c_void, name: &str, label: &str) -> bool {
-    let mut complete = true;
+fn install(members: &[Member], build: &Build, vm: *mut c_void, name: &str, label: &str) -> Outcome {
+    let mut skipped = Vec::new();
 
     for member in members {
         if (member.install)(build, vm) {
             continue;
         }
 
-        complete = false;
-
         if member.patch.required {
             log::error(&format!("{}: {label}, installing failed", member.patch.name));
-            return false;
+            return Outcome::Stopped(member.patch.name.to_owned(), notice::FAILED);
         }
 
         log::warn(&format!("{}: {label}, installing failed, the game runs without it", member.patch.name));
+        skipped.push(member.patch.name);
     }
 
-    if complete {
+    if skipped.is_empty() {
         log::info(&format!("{name}: {label}, installed"));
+        return Outcome::Installed;
     }
 
-    true
+    Outcome::Skipped(skipped.join(" + "), notice::FAILED)
 }
 
 pub fn original(symbol: &CStr) -> Option<NonNull<c_void>> {

@@ -17,6 +17,7 @@ const PUSH_LOCAL_FRAME: usize = 19;
 const POP_LOCAL_FRAME: usize = 20;
 const NEW_GLOBAL_REF: usize = 21;
 const DELETE_LOCAL_REF: usize = 23;
+const NEW_OBJECT_A: usize = 30;
 const GET_OBJECT_CLASS: usize = 31;
 const IS_SAME_OBJECT: usize = 24;
 const GET_METHOD_ID: usize = 33;
@@ -33,6 +34,9 @@ const CALL_STATIC_OBJECT_METHOD_A: usize = 116;
 const NEW_STRING_UTF: usize = 167;
 const GET_STRING_UTF_CHARS: usize = 169;
 const RELEASE_STRING_UTF_CHARS: usize = 170;
+const GET_ARRAY_LENGTH: usize = 171;
+const GET_OBJECT_ARRAY_ELEMENT: usize = 173;
+const REGISTER_NATIVES: usize = 215;
 const EXCEPTION_CHECK: usize = 228;
 const GET_DIRECT_BUFFER_ADDRESS: usize = 230;
 const GET_DIRECT_BUFFER_CAPACITY: usize = 231;
@@ -50,6 +54,13 @@ pub union Value {
 
 #[derive(Clone, Copy)]
 pub struct Shared(pub *mut c_void);
+
+#[repr(C)]
+struct NativeMethod {
+    name: *const c_char,
+    signature: *const c_char,
+    function: *const c_void,
+}
 
 unsafe impl Send for Shared {}
 unsafe impl Sync for Shared {}
@@ -164,6 +175,29 @@ impl Env {
         let folder = self.call_object(activity, get_files, &[])?;
         let get_path = self.method(self.class_of(folder)?, c"getAbsolutePath", c"()Ljava/lang/String;")?;
         self.read_string(self.call_object(folder, get_path, &[])?)
+    }
+
+    pub(crate) fn new_object(self, class: Object, constructor: Method, args: &[Value]) -> Option<Object> {
+        let new: unsafe extern "C" fn(*mut c_void, Object, Method, *const Value) -> Object = unsafe { self.function(NEW_OBJECT_A) };
+        self.checked(unsafe { new(self.raw(), class, constructor, args.as_ptr()) })
+    }
+
+    pub(crate) fn array_length(self, array: Object) -> i32 {
+        let length: unsafe extern "C" fn(*mut c_void, Object) -> i32 = unsafe { self.function(GET_ARRAY_LENGTH) };
+        unsafe { length(self.raw(), array) }
+    }
+
+    pub(crate) fn array_element(self, array: Object, index: i32) -> Option<Object> {
+        let get: unsafe extern "C" fn(*mut c_void, Object, i32) -> Object = unsafe { self.function(GET_OBJECT_ARRAY_ELEMENT) };
+        self.checked(unsafe { get(self.raw(), array, index) })
+    }
+
+    pub(crate) fn register_native(self, class: Object, name: &CStr, signature: &CStr, function: *const c_void) -> bool {
+        let register: unsafe extern "C" fn(*mut c_void, Object, *const NativeMethod, i32) -> i32 = unsafe { self.function(REGISTER_NATIVES) };
+        let method = NativeMethod { name: name.as_ptr(), signature: signature.as_ptr(), function };
+        let status = unsafe { register(self.raw(), class, &raw const method, 1) };
+        let thrown = self.clear_exception();
+        status == 0 && !thrown
     }
 
     pub fn call_object(self, object: Object, method: Method, args: &[Value]) -> Option<Object> {
