@@ -8,7 +8,7 @@ use std::{
     },
 };
 
-use proxy::{jni::{Env, Method, Object, Shared, Value}, log, varargs::Args};
+use proxy::{dispatch, jni::{Env, Method, Object, Shared, Value}, log, varargs::Args};
 
 use super::{club, gacha, stage};
 
@@ -17,7 +17,7 @@ const PAGES: &[(&str, &str)] = &[
     ("/gdpr.html", "ponos-api://function?gdpr=1&s0=1&s1=1&s2=1"),
     ("/age/", "ponos-api://function?ad=1"),
 ];
-const SHOWN: &[&str] = &["file:///android_asset/user_info_"];
+const SHOWN: &[&str] = &["file:///android_asset/user_info_", "data:"];
 const CLUB: &str = "/club/";
 const GOLD_PASS: &str = "/goldmembers";
 const CLOSE: &str = "function://close";
@@ -30,8 +30,6 @@ const FRAME: i32 = 4;
 const MADE: usize = 8;
 
 type OnFilter = unsafe extern "C" fn(*mut c_void, Object, i32, Object) -> u8;
-type OnResult = unsafe extern "C" fn(*mut c_void, Object, i32, Object, u8);
-type OnEval = unsafe extern "C" fn(*mut c_void, Object, i32, Object, i32, u8);
 type OnButton = unsafe extern "C" fn(*mut c_void, Object, i32);
 type OnAlert = unsafe extern "C" fn(*mut c_void, Object, i32, i32);
 
@@ -74,8 +72,6 @@ struct Java {
     truths: Vec<Shared>,
     sizes: Vec<Shared>,
     on_filter: OnFilter,
-    on_result: OnResult,
-    on_eval: OnEval,
     on_button: OnButton,
     on_alert: OnAlert,
 }
@@ -132,6 +128,11 @@ pub(crate) fn resolve(env: Env, activity: Object) {
 
     if JAVA.set(java).is_err() {
         log::warn("offline: the WebView calls were resolved twice");
+        return;
+    }
+
+    if !dispatch::translate(fake_of) {
+        log::warn("offline: shown pages cannot be told apart from the game's views; their links and buttons go astray");
     }
 }
 
@@ -153,8 +154,6 @@ fn find(env: Env, activity: Object) -> Option<Java> {
         truths: all(&[(c"isViewVisible", c"(I)Z"), (c"isViewEnabled", c"(I)Z")])?,
         sizes: all(&[(c"getButtonImageWidth", c"(ILjava/lang/String;)I"), (c"getButtonImageHeight", c"(ILjava/lang/String;)I")])?,
         on_filter: unsafe { mem::transmute::<*mut c_void, OnFilter>(game(c"Java_jp_co_ponos_battlecats_MyActivity_onWebViewFilter")?) },
-        on_result: unsafe { mem::transmute::<*mut c_void, OnResult>(game(c"Java_jp_co_ponos_battlecats_MyActivity_onWebViewResult")?) },
-        on_eval: unsafe { mem::transmute::<*mut c_void, OnEval>(game(c"Java_jp_co_ponos_battlecats_MyActivity_onWebViewEvalResult")?) },
         on_button: unsafe { mem::transmute::<*mut c_void, OnButton>(game(c"Java_jp_co_ponos_battlecats_MyActivity_onButtonClick")?) },
         on_alert: unsafe { mem::transmute::<*mut c_void, OnAlert>(game(c"Java_jp_co_ponos_battlecats_MyActivity_onAlertClick")?) },
     })
@@ -593,30 +592,4 @@ fn replay(env: Env, activity: Object, java: &Java, handle: i32, real: i32) {
 
 fn fake_of(handle: i32) -> i32 {
     with_state("translating a handle", |state| state.fakes.get(&handle).copied()).flatten().unwrap_or(handle)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn Java_jp_co_ponos_battlecats_MyActivity_onWebViewFilter(env: *mut c_void, this: Object, handle: i32, url: Object) -> u8 {
-    JAVA.get().map_or(0, |java| unsafe { (java.on_filter)(env, this, fake_of(handle), url) })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn Java_jp_co_ponos_battlecats_MyActivity_onWebViewResult(env: *mut c_void, this: Object, handle: i32, url: Object, ok: u8) {
-    if let Some(java) = JAVA.get() {
-        unsafe { (java.on_result)(env, this, fake_of(handle), url, ok) };
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn Java_jp_co_ponos_battlecats_MyActivity_onWebViewEvalResult(env: *mut c_void, this: Object, handle: i32, text: Object, id: i32, ok: u8) {
-    if let Some(java) = JAVA.get() {
-        unsafe { (java.on_eval)(env, this, fake_of(handle), text, id, ok) };
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn Java_jp_co_ponos_battlecats_MyActivity_onButtonClick(env: *mut c_void, this: Object, handle: i32) {
-    if let Some(java) = JAVA.get() {
-        unsafe { (java.on_button)(env, this, fake_of(handle)) };
-    }
 }

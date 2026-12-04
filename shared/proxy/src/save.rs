@@ -167,8 +167,16 @@ pub fn install(build: &Build) -> bool {
 }
 
 pub fn flush() {
+    commit(false);
+}
+
+pub fn now() -> bool {
+    commit(true)
+}
+
+fn commit(always: bool) -> bool {
     let Some(game) = GAME.get() else {
-        return;
+        return false;
     };
 
     let app = {
@@ -176,24 +184,25 @@ pub fn flush() {
 
         if let Some(loader) = store.loader {
             if loader != unsafe { gettid() } && fs::metadata(format!("/proc/self/task/{loader}")).is_ok() {
-                return;
+                return false;
             }
             store.loader = None;
         }
 
-        if !store.pending {
-            return;
+        if !always && !store.pending {
+            return false;
         }
         let Some(app) = store.app else {
-            return;
+            return false;
         };
 
         store.pending = false;
         app
     };
 
-    log::info("patch data changed, so the game is saved now");
+    log::info(if always { "the game is saved now" } else { "patch data changed, so the game is saved now" });
     unsafe { (game.save)(app) };
+    true
 }
 
 fn setup(build: &Build) -> bool {

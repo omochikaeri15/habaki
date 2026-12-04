@@ -5,6 +5,8 @@ mod block;
 #[cfg(target_os = "android")]
 pub mod cxx;
 #[cfg(target_os = "android")]
+pub mod dispatch;
+#[cfg(target_os = "android")]
 pub mod image;
 #[cfg(target_os = "android")]
 pub mod imports;

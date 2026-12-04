@@ -3,6 +3,8 @@ use std::{
     fmt::{self, Display, Formatter, Write},
 };
 
+use proxy::log;
+
 use super::{
     calendar::{self, EPOCH, Now, SWITCH},
     catalog::{Bundle, Catalog, Kind, Window, catalog},
@@ -34,6 +36,7 @@ const GIFTS: [Gift; 7] = [
     Gift { event: 52_200, days: Days::Every, item: 35_032, amount: 0, title: "Welcome Back Gift", text: "A little something for coming back", progress: (1300, 0), bound: None },
 ];
 const NAMES: &[(&str, &str)] = &[
+    ("new-year", "New Year"),
     ("lunar-new-year", "Lunar New Year"),
     ("spring", "Spring"),
     ("easter", "Easter"),
@@ -117,7 +120,9 @@ const SEASONS: &[(&str, u32, u32)] = &[
     ("summer", 801, 915),
     ("halloween", 1020, 1115),
     ("christmas", 1201, 1226),
+    ("new-year", 1225, 116),
 ];
+const SEASON_MAPS: &str = include_str!("../data/seasons.tsv");
 
 pub(crate) struct Files {
     pub(crate) sale: String,
@@ -271,8 +276,9 @@ pub(crate) fn items(local: Now, overrides: &Overrides, boosts: Boosts) -> String
         item_row(&mut rows, always, gift);
     }
 
-    for (id, timed) in logins(catalog, (now, local), &collabs(catalog, now, overrides), &season_spans(catalog), overrides) {
-        let title = catalog.logins.iter().find(|login| login.id == id).and_then(|login| display_name(login.kind)).map_or_else(|| STAMPS.to_owned(), |name| format!("{name} {STAMPS}"));
+    let seasons = season_rows();
+    for (id, timed) in logins(catalog, (now, local), &collabs(catalog, now, overrides), (&season_spans(catalog), &seasons), overrides) {
+        let title = login_title(catalog, &seasons, id);
         let days = timed.clock.map_or(Days::Every, Days::Clock);
         item_row(&mut rows, timed.header(), &Gift { event: LOGIN_EVENTS + id, days, item: id, amount: 0, title: &title, text: STAMPS_TEXT, progress: PROGRESS, bound: None });
     }
@@ -288,7 +294,7 @@ fn collabs(catalog: &Catalog, now: Now, overrides: &Overrides) -> Vec<CollabRun>
     if overrides.banners.is_some() || overrides.events.is_some() { Vec::new() } else { collab_runs(&collab_names(catalog), now.day + LOOKAHEAD) }
 }
 
-fn logins<'a>(catalog: &Catalog, (now, local): (Now, Now), collabs: &[CollabRun], spans: &Spans, file: &'a Overrides) -> Vec<(u32, Timed<'a>)> {
+fn logins<'a>(catalog: &Catalog, (now, local): (Now, Now), collabs: &[CollabRun], (spans, seasons): (&Spans, &[SeasonRow]), file: &'a Overrides) -> Vec<(u32, Timed<'a>)> {
     let collab = collab_at(collabs, now.day);
     let mut running: Vec<(u32, Timed)> = Vec::new();
 
@@ -313,10 +319,24 @@ fn logins<'a>(catalog: &Catalog, (now, local): (Now, Now), collabs: &[CollabRun]
                     running.push((login.id, Timed { run, clock: None }));
                 }
             }
+            for row in seasons {
+                if let Some(run) = row.run(spans, now.day) {
+                    for &id in &row.logins {
+                        if !running.iter().any(|(taken, _)| *taken == id) {
+                            running.push((id, Timed { run, clock: None }));
+                        }
+                    }
+                }
+            }
         }
     }
 
     running
+}
+
+fn login_title(catalog: &Catalog, seasons: &[SeasonRow], id: u32) -> String {
+    let kind = catalog.logins.iter().find(|login| login.id == id).map(|login| login.kind).or_else(|| seasons.iter().find(|row| row.logins.contains(&id)).map(|row| Kind::Season(row.name)));
+    kind.and_then(display_name).map_or_else(|| STAMPS.to_owned(), |name| format!("{name} {STAMPS}"))
 }
 
 fn display_name(kind: Kind) -> Option<&'static str> {
@@ -406,15 +426,15 @@ fn collab_at(collabs: &[CollabRun], day: i64) -> Option<&CollabRun> {
 }
 
 fn season_spans(catalog: &Catalog) -> Spans {
-    let mut spans: Vec<(&'static str, u32, u32)> = SEASONS.to_vec();
+    let mut spans: Vec<(&'static str, u32, u32)> = Vec::new();
 
     for bundle in &catalog.bundles {
         if let Kind::Season(name) = bundle.kind
             && name != RAINY
         {
-            let start = bundle.windows.iter().map(|window| calendar::month_day(window.start)).min();
-            let end = bundle.windows.iter().map(|window| calendar::month_day(window.end)).max();
-            if let (Some(start), Some(end)) = (start, end) {
+            for window in &bundle.windows {
+                let start = calendar::month_day(window.start);
+                let end = calendar::month_day(window.end - i64::from(window.end_time <= SWITCH));
                 match spans.iter_mut().find(|(season, _, _)| *season == name) {
                     Some(span) => *span = (name, span.1.min(start), span.2.max(end)),
                     None => spans.push((name, start, end)),
@@ -423,21 +443,93 @@ fn season_spans(catalog: &Catalog) -> Spans {
         }
     }
 
+    let defaults: Vec<(&'static str, u32, u32)> = SEASONS.iter().filter(|(name, _, _)| !spans.iter().any(|(season, _, _)| season == name)).copied().collect();
+    spans.extend(defaults);
     Spans(spans)
 }
 
 impl Spans {
     fn run(&self, name: &str, day: i64) -> Option<Run> {
         let &(_, start, end) = self.0.iter().find(|(season, _, _)| *season == name)?;
-        let year = calendar::year(day);
-
-        [year - 1, year].into_iter().find_map(|first| {
-            let from = calendar::days_from_civil(first, start / 100, start % 100);
-            let to_year = if end < start { first + 1 } else { first };
-            let to = calendar::days_from_civil(to_year, end / 100, end % 100) + 1;
-            (from <= day && day < to).then_some(Run { start: from, end: to })
-        })
+        yearly(start, end, day)
     }
+
+    fn runs(&self, name: &str, view: Run) -> Vec<Run> {
+        self.0.iter().find(|(season, _, _)| *season == name).map_or_else(Vec::new, |&(_, start, end)| yearly_runs(start, end, view))
+    }
+}
+
+fn yearly(start: u32, end: u32, day: i64) -> Option<Run> {
+    let year = calendar::year(day);
+
+    [year - 1, year].into_iter().find_map(|first| {
+        let from = calendar::days_from_civil(first, start / 100, start % 100);
+        let to_year = if end < start { first + 1 } else { first };
+        let to = calendar::days_from_civil(to_year, end / 100, end % 100) + 1;
+        (from <= day && day < to).then_some(Run { start: from, end: to })
+    })
+}
+
+fn yearly_runs(start: u32, end: u32, view: Run) -> Vec<Run> {
+    let mut runs: Vec<Run> = (view.start..view.end).filter_map(|day| yearly(start, end, day)).collect();
+    runs.dedup_by_key(|run| run.start);
+    runs
+}
+
+struct SeasonRow {
+    name: &'static str,
+    part: Option<(u32, u32)>,
+    ids: Vec<u32>,
+    logins: Vec<u32>,
+}
+
+impl SeasonRow {
+    fn run(&self, spans: &Spans, day: i64) -> Option<Run> {
+        self.part.map_or_else(|| spans.run(self.name, day), |(start, end)| yearly(start, end, day))
+    }
+
+    fn runs(&self, spans: &Spans, view: Run) -> Vec<Run> {
+        self.part.map_or_else(|| spans.runs(self.name, view), |(start, end)| yearly_runs(start, end, view))
+    }
+}
+
+fn season_rows() -> Vec<SeasonRow> {
+    SEASON_MAPS
+        .lines()
+        .filter(|line| !line.is_empty())
+        .filter_map(|line| {
+            let parsed = season_row(line);
+            if parsed.is_none() {
+                log::error(&format!("offline: a season row could not be read: {line}"));
+            }
+            parsed
+        })
+        .collect()
+}
+
+fn season_row(line: &'static str) -> Option<SeasonRow> {
+    let cells: Vec<&'static str> = line.split('\t').collect();
+    let [label, part, maps, missions, logins] = cells.as_slice() else {
+        return None;
+    };
+    let part = if *part == "-" {
+        None
+    } else {
+        let (start, end) = part.split_once('-')?;
+        Some((start.parse().ok()?, end.parse().ok()?))
+    };
+    let mut ids = id_list(maps)?;
+    ids.extend(id_list(missions)?);
+
+    Some(SeasonRow { name: label.strip_prefix("s-")?, part, ids, logins: id_list(logins)? })
+}
+
+fn id_list(cell: &str) -> Option<Vec<u32>> {
+    if cell == "-" {
+        return Some(Vec::new());
+    }
+
+    cell.split(',').map(|id| id.parse().ok()).collect()
 }
 
 fn overrides(catalog: &Catalog, collabs: &[CollabRun], spans: &Spans, day: i64) -> Vec<Shown> {
@@ -663,6 +755,12 @@ fn sale(catalog: &Catalog, (now, local): (Now, Now), collabs: &[CollabRun], span
                 dated(&mut rows, window, bundle.tail);
             }
         }
+
+        for row in season_rows().iter().filter(|row| !row.ids.is_empty()) {
+            for run in row.runs(spans, view) {
+                dated(&mut rows, span(run), &ids(&row.ids));
+            }
+        }
     }
 
     match &file.events {
@@ -818,9 +916,7 @@ fn occurrences(bundle: &Bundle, spans: &Spans, view: Run) -> Vec<Window> {
     };
 
     let candidates: Vec<Window> = match bundle.kind {
-        Kind::Season(RAINY) => (-1..=1)
-            .filter_map(|shift| spans.run(RAINY, view.start + shift * 365).map(|run| Window { start: run.start, start_time: SWITCH, end: run.end, end_time: SWITCH }))
-            .collect(),
+        Kind::Season(RAINY) => spans.runs(RAINY, view).into_iter().map(span).collect(),
         Kind::Yearly | Kind::Season(_) => {
             let year = calendar::year(view.start);
             bundle.windows.iter().flat_map(|window| (year - 1..=year + 1).map(move |target| shifted(*window, target))).collect()

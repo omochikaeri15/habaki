@@ -10,7 +10,7 @@ use std::{
     time::Instant,
 };
 
-use proxy::{Build, jni::{Env, Method, Object, Shared, Value, Vm}, log, packs, save, varargs::Args};
+use proxy::{Build, dispatch, jni::{Env, Method, Object, Shared, Value, Vm}, log, packs, save, varargs::Args};
 
 use super::{
     ads,
@@ -44,7 +44,6 @@ type NewResponse = unsafe extern "C" fn(*mut c_void, Object, i32, i32, Object, O
 type OnHeaders = unsafe extern "C" fn(*mut c_void, Object, i32, i32, Object, Object);
 type OnData = unsafe extern "C" fn(*mut c_void, Object, i32, Object);
 type OnFinish = unsafe extern "C" fn(*mut c_void, Object, i32, u8);
-type UpdateDraw = unsafe extern "C" fn(*mut c_void, Object);
 
 struct Game {
     vm: Vm,
@@ -57,7 +56,6 @@ struct Game {
     on_headers: OnHeaders,
     on_data: OnData,
     on_finish: OnFinish,
-    update_draw: UpdateDraw,
 }
 
 struct Pending {
@@ -109,6 +107,11 @@ pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
         return false;
     }
 
+    if !dispatch::before_frame(before_frame) || !dispatch::after_frame(after_frame) {
+        log::error("offline: the patch's work cannot run each frame");
+        return false;
+    }
+
     calls::hook(env, target)
 }
 
@@ -130,7 +133,6 @@ fn resolve(vm: Vm, env: Env) -> Option<(Game, Method)> {
         on_headers: unsafe { mem::transmute::<*mut c_void, OnHeaders>(game_symbol(c"Java_jp_co_ponos_battlecats_MyActivity_onResponseCodeHeaders")?) },
         on_data: unsafe { mem::transmute::<*mut c_void, OnData>(game_symbol(c"Java_jp_co_ponos_battlecats_MyActivity_onResponseData")?) },
         on_finish: unsafe { mem::transmute::<*mut c_void, OnFinish>(game_symbol(c"Java_jp_co_ponos_battlecats_MyActivity_onResponseFinish")?) },
-        update_draw: unsafe { mem::transmute::<*mut c_void, UpdateDraw>(game_symbol(c"Java_jp_co_ponos_battlecats_MyActivity_appUpdateDraw")?) },
     };
 
     Some((game, target))
@@ -226,18 +228,21 @@ fn header(env: Env, game: &Game, headers: Object, name: &str) -> Option<String> 
     text
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn Java_jp_co_ponos_battlecats_MyActivity_appUpdateDraw(env: *mut c_void, class: Object) {
+fn before_frame(env: Env, class: Object) {
     let Some(game) = GAME.get() else {
         return;
     };
 
-    drain(game, Env::new(env), class);
-    ads::drain(Env::new(env));
-    webview::drain(Env::new(env), class);
+    drain(game, env, class);
+    ads::drain(env);
+    webview::drain(env, class);
     screen::hasten();
-    unsafe { (game.update_draw)(env, class) };
-    save::flush();
+}
+
+fn after_frame(_: Env, _: Object) {
+    if GAME.get().is_some() {
+        save::flush();
+    }
 }
 
 pub(crate) fn activity() -> Object {

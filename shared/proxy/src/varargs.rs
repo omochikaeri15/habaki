@@ -1,4 +1,6 @@
 use std::ffi::c_void;
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+use std::ptr;
 
 #[cfg(target_arch = "x86_64")]
 #[repr(C)]
@@ -32,10 +34,57 @@ pub type Raw = *mut VaList;
 
 pub struct Args(VaList);
 
+pub enum Arg {
+    Int(i32),
+    Object(*mut c_void),
+}
+
+impl Arg {
+    fn slot(&self) -> usize {
+        match *self {
+            Self::Int(value) => value as u32 as usize,
+            Self::Object(object) => object as usize,
+        }
+    }
+}
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+pub(crate) fn list<T>(args: &[Arg], run: impl FnOnce(Raw) -> T) -> T {
+    let slots: Vec<usize> = args.iter().map(Arg::slot).collect();
+    let mut list = VaList::over(&slots);
+    run(&raw mut list)
+}
+
+#[cfg(any(target_arch = "arm", target_arch = "x86"))]
+pub(crate) fn list<T>(args: &[Arg], run: impl FnOnce(Raw) -> T) -> T {
+    let slots: Vec<usize> = args.iter().map(Arg::slot).collect();
+    run(slots.as_ptr().cast_mut().cast())
+}
+
+#[cfg(target_arch = "x86_64")]
+impl VaList {
+    fn over(slots: &[usize]) -> Self {
+        Self { gp_offset: 48, fp_offset: 176, overflow: slots.as_ptr().cast(), saved: ptr::null() }
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+impl VaList {
+    fn over(slots: &[usize]) -> Self {
+        Self { stack: slots.as_ptr().cast(), gr_top: ptr::null(), vr_top: ptr::null(), gr_offs: 0, vr_offs: 0 }
+    }
+}
+
 #[allow(clippy::missing_safety_doc)]
 impl Args {
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     pub unsafe fn new(list: Raw) -> Self {
         Self(unsafe { list.read() })
+    }
+
+    #[cfg(any(target_arch = "arm", target_arch = "x86"))]
+    pub unsafe fn new(list: Raw) -> Self {
+        Self(VaList { stack: list.cast_const().cast() })
     }
 
     pub unsafe fn object(&mut self) -> *mut c_void {

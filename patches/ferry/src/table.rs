@@ -1,0 +1,118 @@
+use super::{
+    check::Rules,
+    picker::{Dex, Member},
+};
+
+pub(crate) struct Close {
+    pub(crate) app: usize,
+    pub(crate) mode: usize,
+    pub(crate) getter: usize,
+    pub(crate) getter_head: &'static [u8],
+    pub(crate) handler: usize,
+    pub(crate) handler_head: &'static [u8],
+    pub(crate) slot: usize,
+}
+
+pub(crate) struct Addresses {
+    pub(crate) build: &'static str,
+    pub(crate) check: usize,
+    pub(crate) head: &'static [u8],
+    pub(crate) answer: &'static [u8],
+    pub(crate) close: Close,
+    pub(crate) dex: &'static Dex,
+    pub(crate) rules: &'static Rules,
+}
+
+const DEX: Dex = Dex {
+    owner: c"androidx/activity/ComponentActivity",
+    registry: c"androidx/activity/result/a",
+    getter: Member { name: c"getActivityResultRegistry", signature: c"()Landroidx/activity/result/a;" },
+    register: Member { name: c"e", signature: c"(Ljava/lang/String;)V" },
+    codes: Member { name: c"b", signature: c"Ljava/util/HashMap;" },
+    pending: Member { name: c"g", signature: c"Landroid/os/Bundle;" },
+    result: c"androidx/activity/result/ActivityResult",
+    code: Member { name: c"a", signature: c"I" },
+    data: Member { name: c"b", signature: c"Landroid/content/Intent;" },
+};
+
+const RULES: Rules = Rules { salt: b"battlecatsen", others: &[b"battlecats", b"battlecatskr", b"battlecatstw"], versions: 20..=150_700 };
+
+const X86_TRUE: &[u8] = &[0xb0, 0x01, 0x0f, 0x1f, 0x00];
+
+const TABLE: &[Addresses] = &[
+    Addresses {
+        build: "11b681f0f4ade956a112e09769917aed4d6c2b0e",
+        check: 0x7d_f85d,
+        head: &[0xe8, 0x6e, 0xa8, 0xba, 0xff, 0x84, 0xc0],
+        answer: X86_TRUE,
+        close: Close {
+            app: 0xc4_1340,
+            mode: 0x3108,
+            getter: 0x7d_8ab0,
+            getter_head: &[0x48, 0x8d, 0x05, 0x89, 0x88, 0x46, 0x00, 0xc3],
+            handler: 0x82_0990,
+            handler_head: &[0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x89, 0xf3, 0xe8, 0x13, 0x81, 0xfb, 0xff, 0x83, 0xb8, 0x08, 0x31, 0x00, 0x00, 0x00],
+            slot: 0xc1_ced0,
+        },
+        dex: &DEX,
+        rules: &RULES,
+    },
+    Addresses {
+        build: "d0fb41f0a8376c57634dbbff78be8b20b74af34a",
+        check: 0x76_b418,
+        head: &[0x0b, 0x6b, 0xf0, 0x97, 0x40, 0x20, 0x00, 0x36],
+        answer: &[0x20, 0x00, 0x80, 0x52],
+        close: Close {
+            app: 0xb7_2950,
+            mode: 0x3108,
+            getter: 0x76_55c0,
+            getter_head: &[0x60, 0x20, 0x00, 0xb0, 0x00, 0x40, 0x25, 0x91, 0xc0, 0x03, 0x5f, 0xd6],
+            handler: 0x7a_8310,
+            handler_head: &[0xfd, 0x7b, 0xbe, 0xa9, 0xf3, 0x0b, 0x00, 0xf9, 0xfd, 0x03, 0x00, 0x91, 0xf3, 0x03, 0x01, 0x2a, 0xa8, 0xf4, 0xfe, 0x97, 0x08, 0x08, 0x71, 0xb9],
+            slot: 0xb4_e330,
+        },
+        dex: &DEX,
+        rules: &RULES,
+    },
+    Addresses {
+        build: "0d9a0ca4c0c48a0317b2f07a996910fc587c077e",
+        check: 0x68_5b1c,
+        head: &[0x41, 0x0f, 0xef, 0xeb, 0x00, 0x00, 0x50, 0xe3],
+        answer: &[0x01, 0x00, 0xa0, 0xe3],
+        close: Close {
+            app: 0xa6_dde0,
+            mode: 0x2058,
+            getter: 0x67_e770,
+            getter_head: &[0x04, 0x00, 0x9f, 0xe5, 0x00, 0x00, 0x8f, 0xe0, 0x1e, 0xff, 0x2f, 0xe1, 0x64, 0xf6, 0x3e, 0x00],
+            handler: 0x6c_8494,
+            handler_head: &[0x70, 0x4c, 0x2d, 0xe9, 0x10, 0xb0, 0x8d, 0xe2, 0x01, 0x40, 0xa0, 0xe1, 0xb2, 0xd8, 0xfe, 0xeb, 0x58, 0x50, 0x02, 0xe3, 0x05, 0x00, 0x90, 0xe7],
+            slot: 0xa5_b3f4,
+        },
+        dex: &DEX,
+        rules: &RULES,
+    },
+    Addresses {
+        build: "5dceb1d1188b0bede090e70987aa823161a08844",
+        check: 0x7c_068a,
+        head: &[0xe8, 0x11, 0x8f, 0xb5, 0xff, 0x84, 0xc0],
+        answer: X86_TRUE,
+        close: Close {
+            app: 0xc5_ca80,
+            mode: 0x2000,
+            getter: 0x7b_9360,
+            getter_head: &[0xe8, 0x00, 0x00, 0x00, 0x00, 0x58, 0x81, 0xc0, 0xc3, 0xd2, 0x49, 0x00, 0x8d, 0x80, 0x58, 0x64, 0x00, 0x00, 0xc3],
+            handler: 0x80_7660,
+            handler_head: &[
+                0x55, 0x89, 0xe5, 0x53, 0x56, 0x83, 0xec, 0x10, 0xe8, 0x00, 0x00, 0x00, 0x00, 0x5b, 0x81, 0xc3, 0xbb, 0xef, 0x44, 0x00, 0x8b, 0x75, 0x0c, 0xe8, 0xe4, 0x1c, 0xfb, 0xff, 0x83, 0xb8, 0x00, 0x20,
+                0x00, 0x00, 0x00,
+            ],
+            slot: 0xc4_a0d4,
+        },
+        dex: &DEX,
+        rules: &RULES,
+    },
+];
+
+pub(crate) fn find(build: &str) -> Option<&'static Addresses> {
+    TABLE.iter().find(|at| at.build == build)
+}

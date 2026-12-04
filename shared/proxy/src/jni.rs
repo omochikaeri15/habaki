@@ -1,24 +1,36 @@
 use std::{
     ffi::{CStr, CString, c_char, c_void},
     mem, ptr,
-    sync::atomic::{AtomicPtr, Ordering},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicBool, AtomicPtr, Ordering},
+    },
 };
 
-use super::slots;
+use libc::{gettid, pid_t};
+
+use super::{
+    slots,
+    varargs::{self, Arg, Raw},
+};
 
 pub type Object = *mut c_void;
 pub type Method = *mut c_void;
+pub type Field = *mut c_void;
 
 const VERSION: i32 = 0x0001_0006;
 
 const FIND_CLASS: usize = 6;
+const EXCEPTION_OCCURRED: usize = 15;
 const EXCEPTION_CLEAR: usize = 17;
 const PUSH_LOCAL_FRAME: usize = 19;
 const POP_LOCAL_FRAME: usize = 20;
 const NEW_GLOBAL_REF: usize = 21;
+const DELETE_GLOBAL_REF: usize = 22;
 const DELETE_LOCAL_REF: usize = 23;
 const NEW_OBJECT_A: usize = 30;
 const GET_OBJECT_CLASS: usize = 31;
+const IS_INSTANCE_OF: usize = 32;
 const IS_SAME_OBJECT: usize = 24;
 const GET_METHOD_ID: usize = 33;
 pub const CALL_OBJECT_METHOD_V: usize = 35;
@@ -29,6 +41,9 @@ pub const CALL_INT_METHOD_V: usize = 50;
 const CALL_INT_METHOD_A: usize = 51;
 pub const CALL_VOID_METHOD_V: usize = 62;
 const CALL_VOID_METHOD_A: usize = 63;
+const GET_FIELD_ID: usize = 94;
+const GET_OBJECT_FIELD: usize = 95;
+const GET_INT_FIELD: usize = 100;
 const GET_STATIC_METHOD_ID: usize = 113;
 const CALL_STATIC_OBJECT_METHOD_A: usize = 116;
 const NEW_STRING_UTF: usize = 167;
@@ -36,6 +51,9 @@ const GET_STRING_UTF_CHARS: usize = 169;
 const RELEASE_STRING_UTF_CHARS: usize = 170;
 const GET_ARRAY_LENGTH: usize = 171;
 const GET_OBJECT_ARRAY_ELEMENT: usize = 173;
+const NEW_BYTE_ARRAY: usize = 176;
+const GET_BYTE_ARRAY_REGION: usize = 200;
+const SET_BYTE_ARRAY_REGION: usize = 208;
 const REGISTER_NATIVES: usize = 215;
 const EXCEPTION_CHECK: usize = 228;
 const GET_DIRECT_BUFFER_ADDRESS: usize = 230;
@@ -44,6 +62,9 @@ const GET_DIRECT_BUFFER_CAPACITY: usize = 231;
 const ATTACH_CURRENT_THREAD: usize = 4;
 const DETACH_CURRENT_THREAD: usize = 5;
 const GET_ENV: usize = 6;
+
+static THROWN: Mutex<Vec<(pid_t, String)>> = Mutex::new(Vec::new());
+static KEPT: AtomicBool = AtomicBool::new(false);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -128,6 +149,33 @@ impl Env {
         self.checked(unsafe { new(self.raw(), object) }).map(Shared)
     }
 
+    pub fn delete_global(self, object: Object) {
+        if !object.is_null() {
+            let delete: unsafe extern "C" fn(*mut c_void, Object) = unsafe { self.function(DELETE_GLOBAL_REF) };
+            unsafe { delete(self.raw(), object) };
+        }
+    }
+
+    pub fn is_instance(self, object: Object, class: Object) -> bool {
+        let check: unsafe extern "C" fn(*mut c_void, Object, Object) -> u8 = unsafe { self.function(IS_INSTANCE_OF) };
+        !object.is_null() && unsafe { check(self.raw(), object, class) } != 0
+    }
+
+    pub fn field(self, class: Object, name: &CStr, signature: &CStr) -> Option<Field> {
+        let get: unsafe extern "C" fn(*mut c_void, Object, *const c_char, *const c_char) -> Field = unsafe { self.function(GET_FIELD_ID) };
+        self.checked(unsafe { get(self.raw(), class, name.as_ptr(), signature.as_ptr()) })
+    }
+
+    pub fn object_field(self, object: Object, field: Field) -> Option<Object> {
+        let get: unsafe extern "C" fn(*mut c_void, Object, Field) -> Object = unsafe { self.function(GET_OBJECT_FIELD) };
+        self.checked(unsafe { get(self.raw(), object, field) })
+    }
+
+    pub fn int_field(self, object: Object, field: Field) -> i32 {
+        let get: unsafe extern "C" fn(*mut c_void, Object, Field) -> i32 = unsafe { self.function(GET_INT_FIELD) };
+        unsafe { get(self.raw(), object, field) }
+    }
+
     pub fn delete_local(self, object: Object) {
         if !object.is_null() {
             let delete: unsafe extern "C" fn(*mut c_void, Object) = unsafe { self.function(DELETE_LOCAL_REF) };
@@ -170,9 +218,32 @@ impl Env {
         Some(text)
     }
 
-    pub(crate) fn new_object(self, class: Object, constructor: Method, args: &[Value]) -> Option<Object> {
+    pub fn new_object(self, class: Object, constructor: Method, args: &[Value]) -> Option<Object> {
         let new: unsafe extern "C" fn(*mut c_void, Object, Method, *const Value) -> Object = unsafe { self.function(NEW_OBJECT_A) };
         self.checked(unsafe { new(self.raw(), class, constructor, args.as_ptr()) })
+    }
+
+    pub fn new_byte_array(self, len: i32) -> Option<Object> {
+        let new: unsafe extern "C" fn(*mut c_void, i32) -> Object = unsafe { self.function(NEW_BYTE_ARRAY) };
+        self.checked(unsafe { new(self.raw(), len) })
+    }
+
+    pub fn read_bytes(self, array: Object, out: &mut [u8]) -> bool {
+        let Ok(len) = i32::try_from(out.len()) else {
+            return false;
+        };
+        let get: unsafe extern "C" fn(*mut c_void, Object, i32, i32, *mut u8) = unsafe { self.function(GET_BYTE_ARRAY_REGION) };
+        unsafe { get(self.raw(), array, 0, len, out.as_mut_ptr()) };
+        !self.clear_exception()
+    }
+
+    pub fn write_bytes(self, array: Object, bytes: &[u8]) -> bool {
+        let Ok(len) = i32::try_from(bytes.len()) else {
+            return false;
+        };
+        let set: unsafe extern "C" fn(*mut c_void, Object, i32, i32, *const u8) = unsafe { self.function(SET_BYTE_ARRAY_REGION) };
+        unsafe { set(self.raw(), array, 0, len, bytes.as_ptr()) };
+        !self.clear_exception()
     }
 
     pub(crate) fn array_length(self, array: Object) -> i32 {
@@ -216,6 +287,12 @@ impl Env {
         !self.clear_exception()
     }
 
+    pub fn call_void_v(self, object: Object, method: Method, args: &[Arg]) -> bool {
+        let call: unsafe extern "C" fn(*mut c_void, Object, Method, Raw) = unsafe { self.function(CALL_VOID_METHOD_V) };
+        varargs::list(args, |list| unsafe { call(self.raw(), object, method, list) });
+        !self.clear_exception()
+    }
+
     pub fn call_static_object(self, class: Object, method: Method, args: &[Value]) -> Option<Object> {
         let call: unsafe extern "C" fn(*mut c_void, Object, Method, *const Value) -> Object = unsafe { self.function(CALL_STATIC_OBJECT_METHOD_A) };
         self.checked(unsafe { call(self.raw(), class, method, args.as_ptr()) })
@@ -235,6 +312,75 @@ impl Env {
     }
 
     pub fn clear_exception(self) -> bool {
+        let check: unsafe extern "C" fn(*mut c_void) -> u8 = unsafe { self.function(EXCEPTION_CHECK) };
+        let thrown = unsafe { check(self.raw()) } != 0;
+        let text = thrown.then(|| self.describe());
+
+        if text.is_some() || KEPT.load(Ordering::Acquire) {
+            let thread = unsafe { gettid() };
+            let mut kept = THROWN.lock().unwrap_or_else(PoisonError::into_inner);
+            kept.retain(|(owner, _)| *owner != thread);
+            if let Some(text) = text {
+                kept.push((thread, text));
+            }
+            KEPT.store(!kept.is_empty(), Ordering::Release);
+        }
+
+        thrown
+    }
+
+    pub fn failure(self) -> Option<String> {
+        let thread = unsafe { gettid() };
+        let mut kept = THROWN.lock().unwrap_or_else(PoisonError::into_inner);
+        let text = kept.iter().position(|(owner, _)| *owner == thread).map(|at| kept.swap_remove(at).1);
+        KEPT.store(!kept.is_empty(), Ordering::Release);
+        text
+    }
+
+    fn describe(self) -> String {
+        let occurred: unsafe extern "C" fn(*mut c_void) -> Object = unsafe { self.function(EXCEPTION_OCCURRED) };
+        let throwable = unsafe { occurred(self.raw()) };
+        self.quiet();
+
+        let text = (!throwable.is_null()).then(|| self.text_of(throwable)).flatten();
+        self.delete_local(throwable);
+        text.unwrap_or_else(|| String::from("a Java exception whose text could not be read"))
+    }
+
+    fn text_of(self, throwable: Object) -> Option<String> {
+        let get_class: unsafe extern "C" fn(*mut c_void, Object) -> Object = unsafe { self.function(GET_OBJECT_CLASS) };
+        let get_method: unsafe extern "C" fn(*mut c_void, Object, *const c_char, *const c_char) -> Method = unsafe { self.function(GET_METHOD_ID) };
+        let call: unsafe extern "C" fn(*mut c_void, Object, Method, *const Value) -> Object = unsafe { self.function(CALL_OBJECT_METHOD_A) };
+        let get_chars: unsafe extern "C" fn(*mut c_void, Object, *mut u8) -> *const c_char = unsafe { self.function(GET_STRING_UTF_CHARS) };
+        let release: unsafe extern "C" fn(*mut c_void, Object, *const c_char) = unsafe { self.function(RELEASE_STRING_UTF_CHARS) };
+
+        let class = unsafe { get_class(self.raw(), throwable) };
+        if self.quiet() || class.is_null() {
+            return None;
+        }
+
+        let method = unsafe { get_method(self.raw(), class, c"toString".as_ptr(), c"()Ljava/lang/String;".as_ptr()) };
+        self.delete_local(class);
+        if self.quiet() || method.is_null() {
+            return None;
+        }
+
+        let string = unsafe { call(self.raw(), throwable, method, [].as_ptr()) };
+        if self.quiet() || string.is_null() {
+            return None;
+        }
+
+        let chars = unsafe { get_chars(self.raw(), string, ptr::null_mut()) };
+        let text = (!self.quiet() && !chars.is_null()).then(|| {
+            let text = unsafe { CStr::from_ptr(chars) }.to_string_lossy().into_owned();
+            unsafe { release(self.raw(), string, chars) };
+            text
+        });
+        self.delete_local(string);
+        text
+    }
+
+    fn quiet(self) -> bool {
         let check: unsafe extern "C" fn(*mut c_void) -> u8 = unsafe { self.function(EXCEPTION_CHECK) };
         let clear: unsafe extern "C" fn(*mut c_void) = unsafe { self.function(EXCEPTION_CLEAR) };
         let thrown = unsafe { check(self.raw()) } != 0;
