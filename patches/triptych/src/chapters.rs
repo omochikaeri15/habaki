@@ -3,7 +3,6 @@ mod deploy;
 mod magnification;
 mod rules;
 mod stages;
-mod start;
 
 use std::{ffi::c_void, ptr, sync::OnceLock};
 
@@ -246,7 +245,6 @@ pub(crate) fn install(build: &Build, _: *mut c_void) -> bool {
         deploy::install(base, base + at.app + at.tier, &at.writers),
         cannon::install(base, &at.cannon),
         magnification::install(base, at),
-        start::install(build, base),
     ];
 
     installed.contains(&true)
