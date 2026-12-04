@@ -11,6 +11,7 @@ use libc::{gettid, pid_t};
 use super::{
     Build,
     block::{self, Entries, Read},
+    dispatch::Slots,
     image, log,
 };
 
@@ -87,6 +88,8 @@ const TABLE: &[Addresses] = &[
     },
 ];
 
+pub type Loaded = fn(usize);
+
 type Section = unsafe extern "C" fn(usize, usize) -> usize;
 type Parse = unsafe extern "C" fn(usize, usize) -> usize;
 type Reset = unsafe extern "C" fn(usize) -> usize;
@@ -114,6 +117,7 @@ static SECTION: AtomicUsize = AtomicUsize::new(0);
 static PARSE: AtomicUsize = AtomicUsize::new(0);
 static RESET: AtomicUsize = AtomicUsize::new(0);
 static STORE: Mutex<Store> = Mutex::new(Store { entries: Entries::new(), pending: false, app: None, loader: None });
+static LOADED: Slots = Slots::new();
 
 pub struct Entry {
     key: &'static str,
@@ -164,6 +168,10 @@ impl Entry {
 
 pub fn install(build: &Build) -> bool {
     *INSTALLED.get_or_init(|| setup(build))
+}
+
+pub fn after_load(handler: Loaded) -> bool {
+    LOADED.add(handler as usize, "save load handler")
 }
 
 pub fn flush() {
@@ -317,11 +325,18 @@ unsafe extern "C" fn parse(app: usize, stream: usize) -> usize {
         }
     };
 
-    let mut store = store();
-    store.entries = entries;
-    store.pending = false;
-    store.app = Some(app);
-    store.loader = Some(unsafe { gettid() });
+    {
+        let mut store = store();
+        store.entries = entries;
+        store.pending = false;
+        store.app = Some(app);
+        store.loader = Some(unsafe { gettid() });
+    }
+
+    for handler in LOADED.each() {
+        let handler = unsafe { mem::transmute::<usize, Loaded>(handler) };
+        handler(app);
+    }
     result
 }
 

@@ -13,6 +13,7 @@ use std::{
 use proxy::{Build, dispatch, jni::{Env, Method, Object, Shared, Value, Vm}, log, packs, save, varargs::Args};
 
 use super::{
+    account,
     ads,
     bundle::{self, Payload, Unavailable},
     calls,
@@ -98,6 +99,7 @@ pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
     verify::install(build);
     sales::install(build);
     inquiry::install(build);
+    account::install(build);
     tickets::install(build);
     vfs::install();
     frame::install(build, raw_vm);
@@ -241,6 +243,7 @@ fn before_frame(env: Env, class: Object) {
 
 fn after_frame(_: Env, _: Object) {
     if GAME.get().is_some() {
+        account::settle();
         save::flush();
     }
 }

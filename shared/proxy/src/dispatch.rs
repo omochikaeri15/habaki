@@ -32,14 +32,14 @@ struct Game {
     draw: UpdateDraw,
 }
 
-struct Slots([AtomicUsize; ROOM]);
+pub(super) struct Slots([AtomicUsize; ROOM]);
 
 impl Slots {
-    const fn new() -> Self {
+    pub(super) const fn new() -> Self {
         Self([const { AtomicUsize::new(0) }; ROOM])
     }
 
-    fn add(&self, handler: usize, what: &str) -> bool {
+    pub(super) fn add(&self, handler: usize, what: &str) -> bool {
         let added = self.0.iter().any(|slot| slot.compare_exchange(0, handler, Ordering::AcqRel, Ordering::Acquire).is_ok());
         if !added {
             log::error(&format!("no room for another {what}; it is left out"));
@@ -47,7 +47,7 @@ impl Slots {
         added
     }
 
-    fn each(&self) -> impl Iterator<Item = usize> + '_ {
+    pub(super) fn each(&self) -> impl Iterator<Item = usize> + '_ {
         self.0.iter().map(|slot| slot.load(Ordering::Acquire)).take_while(|&handler| handler != 0)
     }
 }
