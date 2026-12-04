@@ -15,8 +15,6 @@ use super::{
     screen,
 };
 
-const SINGLE: usize = 0x397594;
-const ELEVEN: usize = 0x397595;
 const USED: u8 = 1;
 const FRESH: u8 = 0;
 const WEEK: i64 = 7;
@@ -55,7 +53,7 @@ pub(crate) fn attach(env: Env, activity: Object) {
 }
 
 pub(crate) fn settle() {
-    let Some(app) = screen::app() else {
+    let Some((app, special)) = screen::app().zip(screen::layout().map(|at| at.special)) else {
         return;
     };
 
@@ -66,7 +64,7 @@ pub(crate) fn settle() {
     let spent = SPENT.lock().ok().and_then(|spent| *spent) == Some(week);
 
     if !offered || spent || frame < GRACE {
-        write(app, USED);
+        write(app, special, USED);
         return;
     }
 
@@ -75,14 +73,14 @@ pub(crate) fn settle() {
     };
     if *opened != Some(week) {
         *opened = Some(week);
-        write(app, FRESH);
+        write(app, special, FRESH);
         log::info(&format!("offline: starter special offered this week ({week})"));
         return;
     }
 
-    if read(app, SINGLE) == USED || read(app, ELEVEN) == USED {
+    if read(app, special) == USED || read(app, special + 1) == USED {
         remember(week);
-        write(app, USED);
+        write(app, special, USED);
     }
 }
 
@@ -105,9 +103,9 @@ fn read(app: usize, offset: usize) -> u8 {
     unsafe { ((app + offset) as *const u8).read() }
 }
 
-fn write(app: usize, value: u8) {
+fn write(app: usize, special: usize, value: u8) {
     unsafe {
-        ((app + SINGLE) as *mut u8).write(value);
-        ((app + ELEVEN) as *mut u8).write(value);
+        ((app + special) as *mut u8).write(value);
+        ((app + special + 1) as *mut u8).write(value);
     }
 }

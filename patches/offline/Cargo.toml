@@ -7,14 +7,8 @@ authors.workspace = true
 repository.workspace = true
 publish = false
 
-[lib]
-crate-type = ["cdylib"]
-
 [dependencies]
 proxy = { path = "../../shared/proxy" }
 
 [target.'cfg(target_os = "android")'.dependencies]
 libc = "0.2"
-
-[build-dependencies]
-link = { path = "../../shared/link" }

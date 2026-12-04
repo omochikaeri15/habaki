@@ -21,6 +21,13 @@ pub(crate) struct VaList {
     vr_offs: i32,
 }
 
+#[cfg(any(target_arch = "arm", target_arch = "x86"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct VaList {
+    stack: *const u8,
+}
+
 pub(crate) type Raw = *mut VaList;
 
 pub(crate) struct Args(VaList);
@@ -92,5 +99,33 @@ impl Args {
             self.0.stack = unsafe { at.add(8) };
             at
         }
+    }
+
+    #[cfg(target_arch = "arm")]
+    unsafe fn word(&mut self) -> *const u8 {
+        let at = self.0.stack;
+        self.0.stack = unsafe { at.add(4) };
+        at
+    }
+
+    #[cfg(target_arch = "arm")]
+    unsafe fn float(&mut self) -> *const u8 {
+        let at = ((self.0.stack as usize + 7) & !7) as *const u8;
+        self.0.stack = unsafe { at.add(8) };
+        at
+    }
+
+    #[cfg(target_arch = "x86")]
+    unsafe fn word(&mut self) -> *const u8 {
+        let at = self.0.stack;
+        self.0.stack = unsafe { at.add(4) };
+        at
+    }
+
+    #[cfg(target_arch = "x86")]
+    unsafe fn float(&mut self) -> *const u8 {
+        let at = self.0.stack;
+        self.0.stack = unsafe { at.add(8) };
+        at
     }
 }

@@ -6,6 +6,6 @@ Use it to check that a game build loads patches at all, before porting anything 
 ## Targets
 | Version | Region | Architectures |
 |---|---|---|
-| 15.7.0 | EN | `arm64`, `x86_64` |
+| 15.7.0 | EN | `arm64`, `armv7`, `x86_64`, `x86` |
 
 Not required: on any other build it is skipped, and the game stays vanilla.

@@ -29,7 +29,9 @@ struct Unit {
 
 static RARITIES: OnceLock<Vec<i32>> = OnceLock::new();
 static SETS: OnceLock<Vec<Vec<u32>>> = OnceLock::new();
-static UNITS: Mutex<Vec<(u32, Vec<(String, String)>)>> = Mutex::new(Vec::new());
+type Forms = Vec<(String, String)>;
+
+static UNITS: Mutex<Vec<(u32, Forms)>> = Mutex::new(Vec::new());
 
 pub(crate) fn page(url: &str) -> Option<String> {
     let rest = url.strip_prefix(PAGES)?;
@@ -93,7 +95,7 @@ pub(crate) fn page(url: &str) -> Option<String> {
                 let _ = write!(html, "<li><span class=\"icon\"><img src=\"{data}\"></span></li>");
             }
         }
-        let names: Vec<String> = members.iter().map(|unit| escape(&unit.forms.first().map(|(name, _)| name.as_str()).unwrap_or(""))).collect();
+        let names: Vec<String> = members.iter().map(|unit| escape(unit.forms.first().map(|(name, _)| name.as_str()).unwrap_or(""))).collect();
         let _ = write!(html, "</ul><p class=\"apc_name\">{}</p></div><br>", names.join(", "));
     }
 

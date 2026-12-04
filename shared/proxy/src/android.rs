@@ -18,13 +18,19 @@ const NT_GNU_BUILD_ID: usize = 3;
 
 pub type OnLoad = unsafe extern "C" fn(*mut c_void, *mut c_void) -> i32;
 
+pub struct Member {
+    pub patch: &'static Patch,
+    pub install: fn(&Build, *mut c_void) -> bool,
+}
+
 pub enum Next {
     Forward(OnLoad),
     Return(i32),
 }
 
-pub fn load(patch: &Patch, vm: *mut c_void, install: impl FnOnce(&Build, *mut c_void) -> bool) -> Next {
-    let name = patch.name;
+pub fn load(members: &[Member], vm: *mut c_void) -> Next {
+    let name = members.iter().map(|member| member.patch.name).collect::<Vec<_>>().join(" + ");
+    let required = members.iter().any(|member| member.patch.required);
     let handle = unsafe { dlopen(ORIGINAL.as_ptr(), RTLD_NOW | RTLD_NOLOAD) };
 
     if handle.is_null() {
@@ -34,25 +40,17 @@ pub fn load(patch: &Patch, vm: *mut c_void, install: impl FnOnce(&Build, *mut c_
 
     let entry = unsafe { dlsym(handle, ENTRY.as_ptr()) };
     let id = (!entry.is_null()).then(|| build_id(entry as usize)).flatten();
-    let build = id.as_deref().and_then(|id| patch.builds.iter().find(|build| build.matches(id)));
+    let build = id.as_deref().and_then(|id| shared(members, id));
 
     let ready = match (build, id.as_deref()) {
         (Some(build), _) => {
             let label = format!("build {} ({} {})", build.id, build.region.code(), build.version);
-            let installed = install(build, vm);
-
-            if installed {
-                log::info(&format!("{name}: {label}, installed"));
-            } else {
-                log::error(&format!("{name}: {label}, installing failed"));
-            }
-
-            installed
+            install(members, build, vm, &name, &label)
         }
         (None, Some(id)) => {
             let text = format!("{name}: build {} is not supported", hex(id));
 
-            if patch.required {
+            if required {
                 log::error(&text);
             } else {
                 log::warn(&format!("{text}, the game runs without the patch"));
@@ -66,7 +64,7 @@ pub fn load(patch: &Patch, vm: *mut c_void, install: impl FnOnce(&Build, *mut c_
         }
     };
 
-    if !ready && patch.required {
+    if !ready && required {
         log::error(&format!("{name}: the patch is required, so the game stops here"));
         return Next::Return(JNI_ERR);
     }
@@ -76,6 +74,37 @@ pub fn load(patch: &Patch, vm: *mut c_void, install: impl FnOnce(&Build, *mut c_
     }
 
     Next::Forward(unsafe { mem::transmute::<*mut c_void, OnLoad>(entry) })
+}
+
+fn shared<'a>(members: &'a [Member], id: &[u8]) -> Option<&'a Build> {
+    let build = members.first()?.patch.builds.iter().find(|build| build.matches(id))?;
+
+    members.iter().all(|member| member.patch.builds.iter().any(|build| build.matches(id))).then_some(build)
+}
+
+fn install(members: &[Member], build: &Build, vm: *mut c_void, name: &str, label: &str) -> bool {
+    let mut complete = true;
+
+    for member in members {
+        if (member.install)(build, vm) {
+            continue;
+        }
+
+        complete = false;
+
+        if member.patch.required {
+            log::error(&format!("{}: {label}, installing failed", member.patch.name));
+            return false;
+        }
+
+        log::warn(&format!("{}: {label}, installing failed, the game runs without it", member.patch.name));
+    }
+
+    if complete {
+        log::info(&format!("{name}: {label}, installed"));
+    }
+
+    true
 }
 
 pub fn original(symbol: &CStr) -> Option<NonNull<c_void>> {

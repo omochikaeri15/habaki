@@ -15,14 +15,12 @@ use super::{
     cxx::Text,
     image,
     jni::{Env, Object},
-    table,
+    screen, table,
 };
 
 const RELEASED: i32 = 4;
-const CLUB: usize = 0x1f90;
-const DIALOGS: usize = 0x2e10;
 const DIALOG_KIND: i32 = 0x24;
-const CALL_SLOT: usize = 0x30;
+const CALL_SLOT: usize = 6 * size_of::<usize>();
 const DESTROY: usize = 4;
 const DESTROY_DEALLOCATE: usize = 5;
 const UNSUPPORTED: &CStr = c"This mod does not support the officers club system.";
@@ -73,6 +71,34 @@ const TABLE: &[Addresses] = &[
         show_dialog_head: [0xff, 0x83, 0x03, 0xd1, 0xfd, 0x7b, 0x08, 0xa9, 0xfb, 0x4b, 0x00, 0xf9, 0xfa, 0x67, 0x0a, 0xa9],
         dialog: 0xb5_0810,
         dialog_call: 0x7e_c9b0,
+    },
+    Addresses {
+        build: "0d9a0ca4c0c48a0317b2f07a996910fc587c077e",
+        join_slot: 0xa5_c644,
+        join: 0x71_4370,
+        app: 0xa6_dde0,
+        request: 0x71_0980,
+        request_head: [0xf0, 0x4f, 0x2d, 0xe9, 0x1c, 0xb0, 0x8d, 0xe2, 0x84, 0xd0, 0x4d, 0xe2, 0x00, 0x50, 0xa0, 0xe1],
+        noop: 0xa4_c6c4,
+        noop_call: 0x1f_283c,
+        show_dialog: 0x6f_270c,
+        show_dialog_head: [0xf0, 0x4f, 0x2d, 0xe9, 0x1c, 0xb0, 0x8d, 0xe2, 0x4c, 0xd0, 0x4d, 0xe2, 0x00, 0x50, 0xa0, 0xe1],
+        dialog: 0xa5_c664,
+        dialog_call: 0x71_4678,
+    },
+    Addresses {
+        build: "5dceb1d1188b0bede090e70987aa823161a08844",
+        join_slot: 0xc4_b324,
+        join: 0x85_9a80,
+        app: 0xc5_ca80,
+        request: 0x85_5d40,
+        request_head: [0x55, 0x89, 0xe5, 0x53, 0x57, 0x56, 0x81, 0xec, 0x9c, 0x00, 0x00, 0x00, 0xe8, 0x00, 0x00, 0x00],
+        noop: 0xc3_b3a4,
+        noop_call: 0x2c_0b70,
+        show_dialog: 0x83_6be0,
+        show_dialog_head: [0x55, 0x89, 0xe5, 0x53, 0x57, 0x56, 0x83, 0xec, 0x6c, 0xe8, 0x00, 0x00, 0x00, 0x00, 0x5b, 0x81],
+        dialog: 0xc4_b344,
+        dialog_call: 0x85_9dd0,
     },
 ];
 
@@ -198,20 +224,28 @@ pub(crate) fn flip() {
 }
 
 fn refresh(game: &Game) {
+    let Some(at) = screen::layout() else {
+        log::warn("offline: the application layout is unknown; the club state shows after a restart");
+        return;
+    };
     let mut callback = Function { buffer: [game.noop, 0, 0, 0], call: ptr::null_mut() };
     callback.call = &raw mut callback;
 
-    unsafe { (game.request)((game.app + CLUB) as *mut c_void, &raw mut callback, false) };
+    unsafe { (game.request)((game.app + at.club) as *mut c_void, &raw mut callback, false) };
     callback.release();
 }
 
 fn notice(game: &Game) {
+    let Some(at) = screen::layout() else {
+        log::warn("offline: the application layout is unknown; the club dialog could not be shown");
+        return;
+    };
     let bytes = UNSUPPORTED.to_bytes();
     let text = Text::long(bytes);
     let mut callback = Function { buffer: [game.dialog, 0, 0, 0], call: ptr::null_mut() };
     callback.call = &raw mut callback;
 
-    unsafe { (game.show_dialog)((game.app + DIALOGS) as *mut c_void, &raw const text, 0, 0, DIALOG_KIND, &raw mut callback) };
+    unsafe { (game.show_dialog)((game.app + at.dialogs) as *mut c_void, &raw const text, 0, 0, DIALOG_KIND, &raw mut callback) };
     callback.release();
 }
 

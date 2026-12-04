@@ -15,7 +15,7 @@ use proxy::{Build, log};
 use super::{
     ads,
     bundle::{self, Payload, Unavailable},
-    club, downloader, frame, inquiry, packs, prefs, sales, screen, seed, special, verify, vfs, webview,
+    club, downloader, frame, inquiry, integrity, packs, prefs, sales, screen, seed, special, verify, vfs, webview,
     jni::{Env, Method, Object, Shared, Value, Vm},
     server::{self, Answer, Request},
     table,
@@ -86,6 +86,7 @@ pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
     verify::install(build);
     sales::install(build);
     inquiry::install(build);
+    integrity::install(build);
     vfs::install();
     frame::install(build, raw_vm);
 

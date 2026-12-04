@@ -5,3 +5,5 @@ edition = "2024"
 publish = false
 
 [dependencies]
+structured-zstd = "0.2.6"
+tar = "0.4"

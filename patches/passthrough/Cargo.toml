@@ -7,11 +7,5 @@ authors.workspace = true
 repository.workspace = true
 publish = false
 
-[lib]
-crate-type = ["cdylib"]
-
 [dependencies]
 proxy = { path = "../../shared/proxy" }
-
-[build-dependencies]
-link = { path = "../../shared/link" }

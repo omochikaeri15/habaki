@@ -66,5 +66,13 @@ fn flush_instructions(start: usize, end: usize) {
     unsafe { asm!("dsb ish", "isb", options(nostack)) };
 }
 
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(target_arch = "arm")]
+fn flush_instructions(start: usize, end: usize) {
+    const CACHEFLUSH: libc::c_long = 0x0f_0002;
+    if unsafe { libc::syscall(CACHEFLUSH, start, end, 0) } != 0 {
+        log::warn("offline: the instruction cache could not be flushed");
+    }
+}
+
+#[cfg(not(any(target_arch = "aarch64", target_arch = "arm")))]
 fn flush_instructions(_: usize, _: usize) {}

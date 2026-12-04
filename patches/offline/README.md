@@ -6,6 +6,6 @@ Banners, events, missions, bonuses and login rewards run on a schedule the patch
 ## Targets
 | Version | Region | Architectures |
 |---|---|---|
-| 15.7.0 | EN | `arm64`, `x86_64` |
+| 15.7.0 | EN | `arm64`, `armv7`, `x86_64`, `x86` |
 
-Required: it is never installed on any other build, and 32-bit devices are not supported.
+Required: it is never installed on any other build.

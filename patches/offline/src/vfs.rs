@@ -5,7 +5,7 @@ use std::{
     sync::{LazyLock, Mutex, OnceLock},
 };
 
-use libc::{FILE, S_IFREG, SEEK_CUR, SEEK_END, SEEK_SET, pread64, stat as Stat};
+use libc::{FILE, SEEK_CUR, SEEK_END, SEEK_SET, pread64, stat as Stat};
 use proxy::log;
 
 use super::{bundle, image, imports, payload};
@@ -14,7 +14,7 @@ const FOLDER: &str = "habaki/download";
 const STORE: &str = "habaki/download/store";
 const RECIPE: &str = ".recipe";
 const FIRST_FAKE: c_int = 0x7000_0000;
-const MODE: u32 = S_IFREG | 0o444;
+const MODE: u32 = 0o100_444;
 
 type Read = unsafe extern "C" fn(*mut c_void, *mut c_char, c_int) -> c_int;
 type Write = unsafe extern "C" fn(*mut c_void, *const c_char, c_int) -> c_int;
@@ -161,7 +161,7 @@ fn verify() {
     let read = unsafe { libc::fread(whole.as_mut_ptr().cast(), 1, whole.len(), file) };
     let eof = unsafe { libc::feof(file) } != 0;
     let middle = (entry.size / 2) as i64;
-    let seek = unsafe { libc::fseek(file, middle, SEEK_SET) };
+    let seek = unsafe { libc::fseek(file, middle as libc::c_long, SEEK_SET) };
     let tell = unsafe { libc::ftell(file) };
     let mut tail = [0u8; 16];
     let tail_read = unsafe { libc::fread(tail.as_mut_ptr().cast(), 1, tail.len(), file) };
@@ -209,7 +209,7 @@ fn fill(buffer: *mut Stat, size: u64) {
     stat.st_nlink = 1;
     stat.st_size = size as i64;
     stat.st_blksize = 4096;
-    stat.st_blocks = size.div_ceil(512) as i64;
+    stat.st_blocks = size.div_ceil(512) as _;
 }
 
 fn fake_fd(file: *mut FILE) -> Option<c_int> {

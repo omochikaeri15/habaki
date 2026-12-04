@@ -4,32 +4,50 @@ use proxy::{Build, log};
 
 use super::{catalog, image, webview};
 
-const PAGE: usize = 0x3108;
-const BUSY: usize = 0x310c;
-const REQUESTED: usize = 0x3110;
-const STATE: usize = 0x396e74;
-const FADE: usize = 0x396e7c;
 const PENDING: i32 = 2;
 const NO_PAGE: i32 = -1;
 const LAST_STEP: i32 = 8;
 const FADED: i32 = 10;
-const DIM: usize = 0x396e78;
-const OPTIONS: usize = 0x22d0;
-const GACHA_KIND: usize = 0x33604c;
 const RARE: i32 = 0;
-const BANNER_ON: usize = 0x6c;
+const WORD: usize = size_of::<usize>();
+const NODE_KEY: usize = 4 * WORD;
+const NODE_BEGIN: usize = NODE_KEY + WORD;
+const NODE_END: usize = NODE_KEY + 2 * WORD;
+
+pub(crate) struct Layout {
+    page: usize,
+    busy: usize,
+    requested: usize,
+    state: usize,
+    dim: usize,
+    fade: usize,
+    options: usize,
+    gacha_kind: usize,
+    pub(crate) special: usize,
+    pub(crate) ads: usize,
+    pub(crate) club: usize,
+    pub(crate) dialogs: usize,
+    banner_on: usize,
+}
 
 struct Addresses {
     build: &'static str,
     app: usize,
+    layout: Layout,
 }
 
+const LP64: Layout = Layout { page: 0x3108, busy: 0x310c, requested: 0x3110, state: 0x39_6e74, dim: 0x39_6e78, fade: 0x39_6e7c, options: 0x22d0, gacha_kind: 0x33_604c, special: 0x39_7594, ads: 0x21b8, club: 0x1f90, dialogs: 0x2e10, banner_on: 0x6c };
+const ARMV7: Layout = Layout { page: 0x2058, busy: 0x205c, requested: 0x2060, state: 0x32_92fc, dim: 0x32_9300, fade: 0x32_9304, options: 0x16cc, gacha_kind: 0x2c_8b14, special: 0x32_994c, ads: 0x1640, club: 0x14a0, dialogs: 0x1ea0, banner_on: 0x48 };
+const X86: Layout = Layout { page: 0x2000, busy: 0x2004, requested: 0x2008, state: 0x32_9288, dim: 0x32_928c, fade: 0x32_9290, options: 0x167c, gacha_kind: 0x2c_8aa4, special: 0x32_98d8, ads: 0x15f0, club: 0x1454, dialogs: 0x1e50, banner_on: 0x48 };
+
 const TABLE: &[Addresses] = &[
-    Addresses { build: "11b681f0f4ade956a112e09769917aed4d6c2b0e", app: 0xc4_1340 },
-    Addresses { build: "d0fb41f0a8376c57634dbbff78be8b20b74af34a", app: 0xb7_2950 },
+    Addresses { build: "11b681f0f4ade956a112e09769917aed4d6c2b0e", app: 0xc4_1340, layout: LP64 },
+    Addresses { build: "d0fb41f0a8376c57634dbbff78be8b20b74af34a", app: 0xb7_2950, layout: LP64 },
+    Addresses { build: "0d9a0ca4c0c48a0317b2f07a996910fc587c077e", app: 0xa6_dde0, layout: ARMV7 },
+    Addresses { build: "5dceb1d1188b0bede090e70987aa823161a08844", app: 0xc5_ca80, layout: X86 },
 ];
 
-static APP: OnceLock<usize> = OnceLock::new();
+static APP: OnceLock<(usize, &'static Layout)> = OnceLock::new();
 static SWITCHED: Mutex<bool> = Mutex::new(false);
 
 pub(crate) fn install(build: &Build) {
@@ -43,7 +61,7 @@ pub(crate) fn install(build: &Build) {
         return;
     };
 
-    if APP.set(base + at.app).is_err() {
+    if APP.set((base + at.app, &at.layout)).is_err() {
         log::warn("offline: the application address was set twice");
     }
 }
@@ -56,36 +74,40 @@ fn write(app: usize, offset: usize, value: i32) {
     unsafe { ((app + offset) as *mut i32).write(value) }
 }
 
-fn requested(app: usize) -> bool {
-    unsafe { ((app + REQUESTED) as *const u8).read() != 0 }
+fn requested(app: usize, at: &Layout) -> bool {
+    unsafe { ((app + at.requested) as *const u8).read() != 0 }
 }
 
-fn pending(app: usize) -> bool {
-    read(app, STATE) == PENDING || read(app, DIM) == PENDING
+fn pending(app: usize, at: &Layout) -> bool {
+    read(app, at.state) == PENDING || read(app, at.dim) == PENDING
 }
 
 pub(crate) fn app() -> Option<usize> {
-    APP.get().copied()
+    APP.get().map(|&(app, _)| app)
+}
+
+pub(crate) fn layout() -> Option<&'static Layout> {
+    APP.get().map(|&(_, layout)| layout)
 }
 
 pub(crate) fn hasten() {
-    let Some(&app) = APP.get() else {
+    let Some(&(app, at)) = APP.get() else {
         return;
     };
 
-    if !pending(app) {
+    if !pending(app, at) {
         return;
     }
 
-    if requested(app) {
-        write(app, FADE, FADED);
-    } else if read(app, FADE) < LAST_STEP {
-        write(app, FADE, LAST_STEP);
+    if requested(app, at) {
+        write(app, at.fade, FADED);
+    } else if read(app, at.fade) < LAST_STEP {
+        write(app, at.fade, LAST_STEP);
     }
 }
 
 pub(crate) fn art() {
-    let Some(&app) = APP.get() else {
+    let Some(&(app, at)) = APP.get() else {
         return;
     };
 
@@ -96,39 +118,39 @@ pub(crate) fn art() {
         return;
     }
 
-    if read(app, GACHA_KIND) != RARE {
+    if read(app, at.gacha_kind) != RARE {
         return;
     }
-    let mut node = unsafe { ((app + OPTIONS) as *const usize).read() };
+    let mut node = unsafe { ((app + at.options) as *const usize).read() };
     while node != 0 {
-        let key = unsafe { ((node + 0x20) as *const i32).read() };
+        let key = unsafe { ((node + NODE_KEY) as *const i32).read() };
         if key == RARE {
             break;
         }
-        node = unsafe { ((node + if key > RARE { 0 } else { 8 }) as *const usize).read() };
+        node = unsafe { ((node + if key > RARE { 0 } else { WORD }) as *const usize).read() };
     }
     if node == 0 {
         return;
     }
 
-    let (begin, end) = unsafe { (((node + 0x28) as *const usize).read(), ((node + 0x30) as *const usize).read()) };
+    let (begin, end) = unsafe { (((node + NODE_BEGIN) as *const usize).read(), ((node + NODE_END) as *const usize).read()) };
     if begin == 0 || end <= begin {
         return;
     }
     *done = true;
 
-    let count = (end - begin) / 8;
+    let count = (end - begin) / WORD;
     let mut switched = 0;
     for set in catalog::catalog().banners.iter().flat_map(|banner| [Some(banner.set), banner.alternate]).flatten() {
         let set = set as usize;
         if set >= count {
             continue;
         }
-        let row = unsafe { ((begin + set * 8) as *const usize).read() };
+        let row = unsafe { ((begin + set * WORD) as *const usize).read() };
         if row == 0 {
             continue;
         }
-        let flag = (row + BANNER_ON) as *mut u8;
+        let flag = (row + at.banner_on) as *mut u8;
         if unsafe { flag.read() } == 0 {
             unsafe { flag.write(1) };
             switched += 1;
@@ -138,27 +160,27 @@ pub(crate) fn art() {
 }
 
 pub(crate) fn settle() {
-    let Some(&app) = APP.get() else {
+    let Some(&(app, at)) = APP.get() else {
         return;
     };
 
-    if !pending(app) || !webview::idle() {
+    if !pending(app, at) || !webview::idle() {
         return;
     }
 
-    if requested(app) || read(app, FADE) <= LAST_STEP {
-        write(app, FADE, 0);
+    if requested(app, at) || read(app, at.fade) <= LAST_STEP {
+        write(app, at.fade, 0);
         return;
     }
 
-    if read(app, PAGE) == NO_PAGE && read(app, BUSY) == 0 && read(app, FADE) > LAST_STEP {
-        if read(app, STATE) == PENDING {
-            write(app, STATE, 0);
+    if read(app, at.page) == NO_PAGE && read(app, at.busy) == 0 && read(app, at.fade) > LAST_STEP {
+        if read(app, at.state) == PENDING {
+            write(app, at.state, 0);
         }
-        if read(app, DIM) == PENDING {
-            write(app, DIM, 1);
+        if read(app, at.dim) == PENDING {
+            write(app, at.dim, 1);
         }
-        write(app, FADE, 0);
+        write(app, at.fade, 0);
         log::info("offline: a screen was left waiting for a page that never came; it is released");
     }
 }

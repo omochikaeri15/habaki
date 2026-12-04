@@ -1,6 +1,6 @@
 use std::{mem, ptr};
 
-use libc::{localtime_r, time, tm};
+use libc::{localtime_r, time, time_t, tm};
 
 pub(crate) const EPOCH: i64 = days_from_civil(2026, 1, 1);
 pub(crate) const SWITCH: u32 = 1100;
@@ -12,11 +12,11 @@ pub(crate) struct Now {
 }
 
 pub(crate) fn now() -> Now {
-    let seconds = unsafe { time(ptr::null_mut()) };
+    let seconds: time_t = unsafe { time(ptr::null_mut()) };
     let mut local: tm = unsafe { mem::zeroed() };
 
     if unsafe { localtime_r(&raw const seconds, &raw mut local) }.is_null() {
-        return Now { day: seconds.div_euclid(86_400), hhmm: 0 };
+        return Now { day: (seconds as i64).div_euclid(86_400), hhmm: 0 };
     }
 
     Now {

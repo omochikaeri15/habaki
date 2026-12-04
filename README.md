@@ -1,7 +1,7 @@
 # Habaki
 Patches for a tower-defense cat game.
 
-Each crate in `patches/` is a single patch, built into a native library for `arm64` and `x86_64` architectures.
+Each crate in `patches/` is a single patch, built into a native library for `arm64`, `armv7`, `x86_64` and `x86` architectures.
 
 See each individual patch's `README.md` for details on that patch. For easy compilation commands, read `xtask/COMMANDS.md`.
 
