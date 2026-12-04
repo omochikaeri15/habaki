@@ -1,14 +1,16 @@
-use std::{
-    fs,
-    sync::{
-        Mutex, OnceLock,
-        atomic::{AtomicU32, Ordering},
-    },
+use std::sync::{
+    Mutex, OnceLock,
+    atomic::{AtomicU32, Ordering},
 };
 
-use proxy::{jni::{Env, Object}, log};
+use proxy::{log, save::Entry};
 
-use super::{calendar, random::Stream, screen};
+use super::{
+    calendar::{self, Now},
+    overrides::{self, Content},
+    random::Stream,
+    screen, seed,
+};
 
 const USED: u8 = 1;
 const FRESH: u8 = 0;
@@ -16,82 +18,72 @@ const WEEK: i64 = 7;
 const ODDS: usize = 10;
 const LENGTH: i64 = 3;
 const GRACE: u32 = 600;
-const FILE: &str = "offline-special";
 
-static PATH: OnceLock<String> = OnceLock::new();
-static SPENT: Mutex<Option<i64>> = Mutex::new(None);
+static SPENT: Entry = Entry::new("offline.special");
 static FRAMES: AtomicU32 = AtomicU32::new(0);
 static OPENED: Mutex<Option<i64>> = Mutex::new(None);
-
-pub(crate) fn attach(env: Env, activity: Object) {
-    if PATH.get().is_some() || !env.push_frame(4) {
-        return;
-    }
-
-    let folder = env.files_dir(activity);
-    env.pop_frame();
-
-    let Some(folder) = folder else {
-        log::warn("offline: the app's files folder could not be read; a used starter special is not remembered");
-        return;
-    };
-
-    let path = format!("{folder}/{FILE}");
-    if let Some(week) = fs::read_to_string(&path).ok().and_then(|text| text.trim().parse().ok())
-        && let Ok(mut spent) = SPENT.lock()
-    {
-        *spent = Some(week);
-    }
-    if PATH.set(path).is_err() {
-        log::warn("offline: the starter special state was attached twice");
-    }
-}
+static PLANNED: OnceLock<Vec<overrides::Entry>> = OnceLock::new();
 
 pub(crate) fn settle() {
     let Some((app, special)) = screen::app().zip(screen::layout().map(|at| at.special)) else {
         return;
     };
 
-    let frame = FRAMES.fetch_add(1, Ordering::AcqRel);
-    let now = calendar::now();
-    let week = now.day.div_euclid(WEEK);
-    let offered = Stream::new(&format!("starter-special-{week}")).below(ODDS) == 0 && now.day.rem_euclid(WEEK) < LENGTH;
-    let spent = SPENT.lock().ok().and_then(|spent| *spent) == Some(week);
-
-    if !offered || spent || frame < GRACE {
+    if FRAMES.fetch_add(1, Ordering::AcqRel) < GRACE {
         write(app, special, USED);
         return;
     }
+
+    let Some(offer) = offer().filter(|offer| SPENT.read(day) != Some(*offer)) else {
+        write(app, special, USED);
+        return;
+    };
 
     let Ok(mut opened) = OPENED.lock() else {
         return;
     };
-    if *opened != Some(week) {
-        *opened = Some(week);
+    if *opened != Some(offer) {
+        *opened = Some(offer);
         write(app, special, FRESH);
-        log::info(&format!("offline: starter special offered this week ({week})"));
+        log::info(&format!("offline: starter special offered (the offer from day {offer})"));
         return;
     }
 
     if read(app, special) == USED || read(app, special + 1) == USED {
-        remember(week);
+        SPENT.write(&offer.to_le_bytes());
+        log::info("offline: the starter special was used; it is off until the next offer");
         write(app, special, USED);
     }
 }
 
-fn remember(week: i64) {
-    if let Ok(mut spent) = SPENT.lock() {
-        *spent = Some(week);
+fn offer() -> Option<i64> {
+    let now = calendar::now();
+
+    if let Some(planned) = planned() {
+        let day = calendar::game_day(now);
+        return planned.iter().filter_map(|entry| identity(entry, now, day)).min();
     }
-    log::info("offline: the starter special was used; it is off until the next offer");
-    match PATH.get() {
-        Some(path) => {
-            if let Err(err) = fs::write(path, week.to_string()) {
-                log::warn(&format!("offline: the used starter special could not be saved: {err}"));
-            }
-        }
-        None => log::warn("offline: the used starter special is not saved: no files folder"),
+
+    let week = now.day.div_euclid(WEEK);
+    let seed = seed::existing()?;
+    (now.day.rem_euclid(WEEK) < LENGTH && Stream::seeded(&format!("starter-special-{week}"), seed).below(ODDS) == 0).then_some(week * WEEK)
+}
+
+fn identity(entry: &overrides::Entry, now: Now, day: i64) -> Option<i64> {
+    if entry.hours.is_empty() { entry.when.run(day).map(|(start, _)| start) } else { entry.occurrences(now).into_iter().map(|(start, _)| start).min() }
+}
+
+fn planned() -> Option<&'static [overrides::Entry]> {
+    if let Some(planned) = PLANNED.get() {
+        return Some(planned.as_slice());
     }
+
+    let planned = overrides::bonuses()?.into_iter().filter(|entry| matches!(entry.content, Content::Special)).collect();
+    Some(PLANNED.get_or_init(|| planned).as_slice())
+}
+
+fn day(bytes: &[u8]) -> Option<i64> {
+    bytes.try_into().ok().map(i64::from_le_bytes)
 }
 
 fn read(app: usize, offset: usize) -> u8 {

@@ -1,14 +1,11 @@
 use std::{
     ffi::{CStr, c_void},
-    fs, mem, ptr,
-    sync::{
-        OnceLock,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-    },
+    mem, ptr,
+    sync::OnceLock,
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use proxy::{Build, cxx::Text, image, jni::{Env, Object}, log, slots};
+use proxy::{Build, cxx::Text, image, log, save::Entry, slots};
 
 use super::{boost::{self, Boost}, screen};
 
@@ -18,7 +15,6 @@ const CALL_SLOT: usize = 6 * size_of::<usize>();
 const DESTROY: usize = 4;
 const DESTROY_DEALLOCATE: usize = 5;
 const UNSUPPORTED: &CStr = c"This mod does not support the officers club system.";
-const STATE: &str = "offline-club";
 const END: u64 = 2_145_916_800;
 
 struct Addresses {
@@ -142,9 +138,7 @@ struct Game {
 }
 
 static GAME: OnceLock<Game> = OnceLock::new();
-static STATE_PATH: OnceLock<String> = OnceLock::new();
-static MEMBER: AtomicBool = AtomicBool::new(false);
-static START: AtomicU64 = AtomicU64::new(0);
+static MEMBERSHIP: Entry = Entry::new("offline.club");
 
 pub(crate) fn install(build: &Build) {
     let Some(at) = TABLE.iter().find(|at| at.build == build.id) else {
@@ -262,50 +256,21 @@ fn notice(game: &Game) {
 }
 
 fn toggle() {
-    let member = !MEMBER.load(Ordering::Acquire);
+    if MEMBERSHIP.read(since).is_some() {
+        MEMBERSHIP.remove();
+        log::info("offline: Officers' Club switched off");
+        return;
+    }
+
     let start = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs());
-
-    MEMBER.store(member, Ordering::Release);
-    START.store(start, Ordering::Release);
-    log::info(if member { "offline: Officers' Club switched on" } else { "offline: Officers' Club switched off" });
-
-    let Some(path) = STATE_PATH.get() else {
-        log::warn("offline: the club state could not be saved: no files folder");
-        return;
-    };
-
-    let saved = if member { fs::write(path, start.to_string()) } else { fs::remove_file(path) };
-
-    if let Err(err) = saved {
-        log::warn(&format!("offline: the club state could not be saved: {err}"));
-    }
-}
-
-pub(crate) fn attach(env: Env, activity: Object) {
-    if STATE_PATH.get().is_some() || !env.push_frame(4) {
-        return;
-    }
-
-    let folder = env.files_dir(activity);
-    env.pop_frame();
-
-    let Some(folder) = folder else {
-        log::warn("offline: the app's files folder could not be read; the club state will not persist");
-        return;
-    };
-
-    let path = format!("{folder}/{STATE}");
-
-    if let Some(start) = fs::read_to_string(&path).ok().and_then(|text| text.trim().parse().ok()) {
-        MEMBER.store(true, Ordering::Release);
-        START.store(start, Ordering::Release);
-    }
-
-    if STATE_PATH.set(path).is_err() {
-        log::warn("offline: the club state was attached twice");
-    }
+    MEMBERSHIP.write(&start.to_le_bytes());
+    log::info("offline: Officers' Club switched on");
 }
 
 pub(crate) fn member() -> Option<(u64, u64)> {
-    (MEMBER.load(Ordering::Acquire) && boost::on(Boost::Club)).then(|| (START.load(Ordering::Acquire).min(END - 1), END))
+    MEMBERSHIP.read(since).filter(|_| boost::on(Boost::Club)).map(|start| (start.min(END - 1), END))
+}
+
+fn since(bytes: &[u8]) -> Option<u64> {
+    bytes.try_into().ok().map(u64::from_le_bytes)
 }

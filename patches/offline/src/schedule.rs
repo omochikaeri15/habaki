@@ -6,7 +6,7 @@ use std::{
 use super::{
     calendar::{self, EPOCH, Now, SWITCH},
     catalog::{Bundle, Catalog, Kind, Window, catalog},
-    overrides::{Content, Entry, Overrides, Perk},
+    overrides::{Content, Entry, Hours, Overrides, Perk, When},
     random::Stream,
 };
 
@@ -106,6 +106,7 @@ const WEDNESDAY: i64 = 3;
 const PERKS: [(Perk, &str, usize, &[i64]); 3] = [(Perk::Energy, "half energy", PERK_ODDS, &PERK_LENGTHS), (Perk::Xp, "half xp", XP_ODDS, &XP_LENGTHS), (Perk::Treasure, "treasure", PERK_ODDS, &PERK_LENGTHS)];
 const PERIOD_DEFAULT: i64 = 120;
 const ROTATE_MINUTES: i64 = 240;
+const MIDNIGHT: u32 = 2400;
 const RAINY: &str = "rainy-season";
 const SEASONS: &[(&str, u32, u32)] = &[
     ("lunar-new-year", 125, 215),
@@ -130,25 +131,71 @@ pub(crate) struct Boosts {
 }
 
 #[derive(Clone, Copy)]
-enum Days {
+enum Days<'a> {
     Every,
     Monthly(u32),
     Weekly(u32),
+    Clock(Clock<'a>),
 }
 
-impl Display for Days {
+impl Display for Days<'_> {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Every => write!(formatter, "0"),
             Self::Monthly(day) => write!(formatter, "1\t0\t1\t{day}\t0\t0"),
             Self::Weekly(mask) => write!(formatter, "1\t0\t0\t{mask}\t0"),
+            Self::Clock(clock) => write!(formatter, "1\t{clock}"),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Clock<'a> {
+    when: When,
+    hours: &'a [Hours],
+}
+
+impl Display for Clock<'_> {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self.when {
+            When::Yearly(from, to) => write!(formatter, "1\t{from}\t0\t{to}\t{MIDNIGHT}\t0\t0")?,
+            When::Monthly(from, to) => {
+                write!(formatter, "0\t{}", to + 1 - from)?;
+                for day in from..=to {
+                    write!(formatter, "\t{day}")?;
+                }
+                write!(formatter, "\t0")?;
+            }
+            When::Weekly(mask) => write!(formatter, "0\t0\t{mask}")?,
+            When::Once(..) | When::Always => write!(formatter, "0\t0\t0")?,
+        }
+
+        write!(formatter, "\t{}", self.hours.len())?;
+        for hours in self.hours {
+            write!(formatter, "\t{}\t{}", hours.from, hours.to)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Timed<'a> {
+    run: Run,
+    clock: Option<Clock<'a>>,
+}
+
+impl Timed<'_> {
+    fn header(self) -> Window {
+        match self.clock {
+            Some(_) => Window { start: self.run.start, start_time: 0, end: self.run.end, end_time: 0 },
+            None => span(self.run),
         }
     }
 }
 
 struct Gift<'a> {
     event: u32,
-    days: Days,
+    days: Days<'a>,
     item: u32,
     amount: u32,
     title: &'a str,
@@ -175,6 +222,7 @@ enum Draw {
     Plain,
     Guaranteed,
     StepUp,
+    GuaranteedFrom(i64),
 }
 
 impl Draw {
@@ -188,7 +236,7 @@ impl Draw {
 
     fn flags(self) -> u32 {
         match self {
-            Self::Plain => PLAIN_FLAGS,
+            Self::Plain | Self::GuaranteedFrom(_) => PLAIN_FLAGS,
             Self::Guaranteed => GUARANTEED_FLAGS,
             Self::StepUp => STEP_UP_FLAGS,
         }
@@ -203,17 +251,17 @@ struct Shown {
     draw: Draw,
 }
 
-pub(crate) fn generate(now: Now, overrides: &Overrides) -> Files {
-    let now = game_day(now);
+pub(crate) fn generate(local: Now, overrides: &Overrides) -> Files {
+    let now = game_day(local);
     let catalog = catalog();
     let collabs = collabs(catalog, now, overrides);
     let spans = season_spans(catalog);
 
-    Files { sale: sale(catalog, now, &collabs, &spans, overrides), gatya: gatya(catalog, now, &collabs, &spans, overrides) }
+    Files { sale: sale(catalog, (now, local), &collabs, &spans, overrides), gatya: gatya(catalog, (now, local), &collabs, &spans, overrides) }
 }
 
-pub(crate) fn items(now: Now, overrides: &Overrides, boosts: Boosts) -> String {
-    let now = game_day(now);
+pub(crate) fn items(local: Now, overrides: &Overrides, boosts: Boosts) -> String {
+    let now = game_day(local);
     let catalog = catalog();
     let always = Window { start: FIRST, start_time: 0, end: now.day + ENDLESS, end_time: 0 };
     let mut rows = String::new();
@@ -223,33 +271,34 @@ pub(crate) fn items(now: Now, overrides: &Overrides, boosts: Boosts) -> String {
         item_row(&mut rows, always, gift);
     }
 
-    for (id, run) in logins(catalog, now, &collabs(catalog, now, overrides), &season_spans(catalog), overrides) {
+    for (id, timed) in logins(catalog, (now, local), &collabs(catalog, now, overrides), &season_spans(catalog), overrides) {
         let title = catalog.logins.iter().find(|login| login.id == id).and_then(|login| display_name(login.kind)).map_or_else(|| STAMPS.to_owned(), |name| format!("{name} {STAMPS}"));
-        item_row(&mut rows, span(run), &Gift { event: LOGIN_EVENTS + id, days: Days::Every, item: id, amount: 0, title: &title, text: STAMPS_TEXT, progress: PROGRESS, bound: None });
+        let days = timed.clock.map_or(Days::Every, Days::Clock);
+        item_row(&mut rows, timed.header(), &Gift { event: LOGIN_EVENTS + id, days, item: id, amount: 0, title: &title, text: STAMPS_TEXT, progress: PROGRESS, bound: None });
     }
 
     wrap(rows)
 }
 
 fn game_day(now: Now) -> Now {
-    Now { day: if now.hhmm < SWITCH { now.day - 1 } else { now.day }, ..now }
+    Now { day: calendar::game_day(now), ..now }
 }
 
 fn collabs(catalog: &Catalog, now: Now, overrides: &Overrides) -> Vec<CollabRun> {
     if overrides.banners.is_some() || overrides.events.is_some() { Vec::new() } else { collab_runs(&collab_names(catalog), now.day + LOOKAHEAD) }
 }
 
-fn logins(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file: &Overrides) -> Vec<(u32, Run)> {
+fn logins<'a>(catalog: &Catalog, (now, local): (Now, Now), collabs: &[CollabRun], spans: &Spans, file: &'a Overrides) -> Vec<(u32, Timed<'a>)> {
     let collab = collab_at(collabs, now.day);
-    let mut running: Vec<(u32, Run)> = Vec::new();
+    let mut running: Vec<(u32, Timed)> = Vec::new();
 
     match &file.logins {
         Some(entries) => {
-            for (content, run) in active(entries, now.day) {
+            for (content, timed) in active(entries, local) {
                 if let Content::Login(id) = content
                     && !running.iter().any(|(taken, _)| taken == id)
                 {
-                    running.push((*id, run));
+                    running.push((*id, timed));
                 }
             }
         }
@@ -261,7 +310,7 @@ fn logins(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, fil
                     _ => None,
                 };
                 if let Some(run) = run {
-                    running.push((login.id, run));
+                    running.push((login.id, Timed { run, clock: None }));
                 }
             }
         }
@@ -283,28 +332,20 @@ fn item_row(rows: &mut String, window: Window, gift: &Gift) {
     dated(rows, window, &format!("{VERSION}\t{}\t{}\t{}\t{}\t{}\t{}\t{progress}\t{mode}\t{DAILY}{bound}", gift.days, gift.event, gift.item, gift.amount, gift.title, gift.text));
 }
 
-fn active(entries: &[Entry], day: i64) -> impl Iterator<Item = (&Content, Run)> {
-    entries.iter().filter_map(move |entry| entry.when.run(day).map(|(start, end)| (&entry.content, Run { start, end })))
+fn active(entries: &[Entry], local: Now) -> impl Iterator<Item = (&Content, Timed<'_>)> {
+    entries.iter().filter_map(move |entry| {
+        let clock = (!entry.hours.is_empty()).then_some(Clock { when: entry.when, hours: &entry.hours });
+        entry.span(local).map(|(start, end)| (&entry.content, Timed { run: Run { start, end }, clock }))
+    })
 }
 
-fn file_slots<'a>(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, entries: &'a [Entry]) -> Vec<(usize, Shown, &'a str)> {
-    let mut chosen: Vec<(usize, Shown, &str)> = active(entries, now.day)
-        .filter_map(|(content, run)| match content {
-            Content::Banner { slot, set, rates, text } => Some((*slot, Shown { set: *set, rates: *rates, run, draw: Draw::Plain }, text.as_str())),
+fn file_slots(local: Now, entries: &[Entry]) -> Vec<(usize, Shown, &str, Option<Clock<'_>>)> {
+    active(entries, local)
+        .filter_map(|(content, timed)| match content {
+            Content::Banner { slot, set, rates, text } => Some((*slot, Shown { set: *set, rates: *rates, run: timed.run, draw: Draw::Plain }, text.as_str(), timed.clock)),
             _ => None,
         })
-        .collect();
-
-    let mut seasonal = overrides(catalog, collabs, spans, now.day).into_iter();
-    for slot in (0..SLOTS).rev() {
-        if !chosen.iter().any(|(taken, ..)| *taken == slot)
-            && let Some(shown) = seasonal.next()
-        {
-            chosen.push((slot, shown, ""));
-        }
-    }
-
-    chosen
+        .collect()
 }
 
 fn wrap(rows: String) -> String {
@@ -405,11 +446,7 @@ fn overrides(catalog: &Catalog, collabs: &[CollabRun], spans: &Spans, day: i64) 
         .banners
         .iter()
         .filter_map(|banner| match (banner.kind, collab) {
-            (Kind::Collab(name), Some(active)) if name == active.name => {
-                let turn = active.run.end - COLLAB_GUARANTEED;
-                let (run, draw) = if day < turn { (Run { start: active.run.start, end: turn }, Draw::Plain) } else { (Run { start: turn, end: active.run.end }, Draw::Guaranteed) };
-                Some(Shown { set: banner.set, rates: banner.rates, run, draw })
-            }
+            (Kind::Collab(name), Some(active)) if name == active.name => Some(Shown { set: banner.set, rates: banner.rates, run: active.run, draw: Draw::GuaranteedFrom(active.run.end - COLLAB_GUARANTEED) }),
             _ => None,
         })
         .collect();
@@ -504,16 +541,25 @@ fn pick(catalog: &Catalog, stream: &mut Stream, day: i64, last_seen: &[i64], bus
     }
 }
 
-fn gatya(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file: &Overrides) -> String {
+fn gatya(catalog: &Catalog, (now, local): (Now, Now), collabs: &[CollabRun], spans: &Spans, file: &Overrides) -> String {
     let mut rows = String::new();
 
-    let normal = match &file.banners {
-        Some(entries) => active(entries, now.day).filter(|(content, _)| matches!(content, Content::Normal)).map(|(_, run)| run).max_by_key(|run| run.end).map(span),
-        None => Some(Window { start: FIRST, start_time: 0, end: now.day + ENDLESS, end_time: SWITCH }),
+    let normal: Vec<Timed> = match &file.banners {
+        Some(entries) => {
+            let running: Vec<Timed> = active(entries, local).filter(|(content, _)| matches!(content, Content::Normal)).map(|(_, timed)| timed).collect();
+            let longest = running.iter().filter(|timed| timed.clock.is_none()).max_by_key(|timed| timed.run.end).copied();
+            longest.into_iter().chain(running.iter().filter(|timed| timed.clock.is_some()).copied()).collect()
+        }
+        None => Vec::new(),
     };
-    if let Some(window) = normal {
+    if file.banners.is_none() {
         for tail in &catalog.gatya {
-            dated(&mut rows, window, tail);
+            dated(&mut rows, Window { start: FIRST, start_time: 0, end: now.day + ENDLESS, end_time: SWITCH }, tail);
+        }
+    }
+    for timed in normal {
+        for tail in catalog.gatya.iter().filter_map(|tail| retimed(tail, timed.clock)) {
+            dated(&mut rows, timed.header(), &tail);
         }
     }
 
@@ -521,23 +567,23 @@ fn gatya(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file
         let forever = Run { start: FIRST, end: now.day + ENDLESS };
         for banner in catalog.banners.iter().filter(|banner| banner.kind == Kind::Permanent) {
             let slot = if banner.rates[4] > 0 { LEGEND_SLOT } else { PLATINUM_SLOT };
-            gatya_row(&mut rows, Row { kind: RARE, slot, shown: Shown { set: banner.set, rates: banner.rates, run: forever, draw: Draw::Plain }, price: 0, version: VERSION, message: "" });
+            gatya_row(&mut rows, Row { kind: RARE, slot, shown: Shown { set: banner.set, rates: banner.rates, run: forever, draw: Draw::Plain }, price: 0, version: VERSION, message: "", clock: None });
         }
     }
 
     let running = match &file.banners {
-        Some(entries) => file_slots(catalog, now, collabs, spans, entries),
-        None => slots(catalog, now, collabs, spans).into_iter().enumerate().map(|(slot, shown)| (slot, shown, "")).collect(),
+        Some(entries) => file_slots(local, entries),
+        None => slots(catalog, now, collabs, spans).into_iter().enumerate().map(|(slot, shown)| (slot, shown, "", None)).collect(),
     };
-    for (slot, shown, message) in running {
-        gatya_row(&mut rows, Row { kind: RARE, slot, shown, price: PRICE, version: VERSION, message });
+    for (slot, shown, message, clock) in running {
+        gatya_row(&mut rows, Row { kind: RARE, slot, shown, price: PRICE, version: VERSION, message, clock });
     }
 
     if let Some(entries) = &file.banners {
-        for (content, run) in active(entries, now.day) {
+        for (content, Timed { run, clock }) in active(entries, local) {
             match content {
-                Content::NoGacha { text } => gatya_row(&mut rows, Row { kind: RARE, slot: 0, shown: Shown { set: 0, rates: [0, 10_000, 0, 0, 0], run, draw: Draw::Plain }, price: PRICE, version: GATE, message: if text.is_empty() { NO_GACHA } else { text } }),
-                Content::Capsule { position, set, rates } => gatya_row(&mut rows, Row { kind: CAPSULE, slot: *position, shown: Shown { set: *set, rates: *rates, run, draw: Draw::Plain }, price: 0, version: VERSION, message: "" }),
+                Content::NoGacha { text } => gatya_row(&mut rows, Row { kind: RARE, slot: 0, shown: Shown { set: 0, rates: [0, 10_000, 0, 0, 0], run, draw: Draw::Plain }, price: PRICE, version: GATE, message: if text.is_empty() { NO_GACHA } else { text }, clock }),
+                Content::Capsule { position, set, rates } => gatya_row(&mut rows, Row { kind: CAPSULE, slot: *position, shown: Shown { set: *set, rates: *rates, run, draw: Draw::Plain }, price: 0, version: VERSION, message: "", clock }),
                 _ => {}
             }
         }
@@ -547,7 +593,7 @@ fn gatya(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file
     let mut position = file
         .banners
         .iter()
-        .flat_map(|entries| active(entries, now.day))
+        .flat_map(|entries| active(entries, local))
         .filter_map(|(content, _)| match content {
             Content::Capsule { position, .. } => Some(position + 1),
             _ => None,
@@ -562,7 +608,7 @@ fn gatya(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file
         };
         if let Some(run) = run {
             for &set in &capsule.sets {
-                gatya_row(&mut rows, Row { kind: CAPSULE, slot: position, shown: Shown { set, rates: capsule.rates, run, draw: Draw::Plain }, price: 0, version: VERSION, message: "" });
+                gatya_row(&mut rows, Row { kind: CAPSULE, slot: position, shown: Shown { set, rates: capsule.rates, run, draw: Draw::Plain }, price: 0, version: VERSION, message: "", clock: None });
                 position += 1;
             }
         }
@@ -578,11 +624,13 @@ struct Row<'a> {
     price: u32,
     version: &'static str,
     message: &'a str,
+    clock: Option<Clock<'a>>,
 }
 
 fn gatya_row(rows: &mut String, row: Row) {
     let texts = if row.kind == CAPSULE { "\t\t" } else { "" };
-    let _ = write!(rows, "{}\t{SWITCH}\t{}\t{SWITCH}\t{}\t0\t{}\t{}", calendar::stamp(row.shown.run.start), calendar::stamp(row.shown.run.end), row.version, row.kind, row.slot + 1);
+    let window = Timed { run: row.shown.run, clock: row.clock }.header();
+    let _ = write!(rows, "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", calendar::stamp(window.start), window.start_time, calendar::stamp(window.end), window.end_time, row.version, subs(row.clock), row.kind, row.slot + 1);
 
     for _ in 0..row.slot {
         let _ = write!(rows, "\t-1{}\t{texts}", "\t0".repeat(13));
@@ -594,9 +642,13 @@ fn gatya_row(rows: &mut String, row: Row) {
         let _ = write!(rows, "\t{rate}\t{guaranteed}");
     }
     let _ = writeln!(rows, "\t{}{texts}", row.message);
+
+    if let Draw::GuaranteedFrom(turn) = row.shown.draw {
+        gatya_row(rows, Row { shown: Shown { run: Run { start: turn, ..row.shown.run }, draw: Draw::Guaranteed, ..row.shown }, ..row });
+    }
 }
 
-fn sale(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file: &Overrides) -> String {
+fn sale(catalog: &Catalog, (now, local): (Now, Now), collabs: &[CollabRun], spans: &Spans, file: &Overrides) -> String {
     let endless = calendar::stamp(now.day + ENDLESS);
     let view = Run { start: now.day - 1, end: now.day + HORIZON };
     let mut rows = String::new();
@@ -615,9 +667,9 @@ fn sale(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file:
 
     match &file.events {
         Some(entries) => {
-            for (content, run) in active(entries, now.day) {
+            for (content, timed) in active(entries, local) {
                 if let Content::Ids(list) = content {
-                    dated(&mut rows, span(run), &ids(list));
+                    dated(&mut rows, timed.header(), &timed_ids(timed.clock, list));
                 }
             }
         }
@@ -630,9 +682,9 @@ fn sale(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file:
 
     match &file.missions {
         Some(entries) => {
-            for (content, run) in active(entries, now.day) {
+            for (content, timed) in active(entries, local) {
                 if let Content::Ids(list) = content {
-                    dated(&mut rows, span(run), &ids(list));
+                    dated(&mut rows, timed.header(), &timed_ids(timed.clock, list));
                 }
             }
         }
@@ -648,18 +700,18 @@ fn sale(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file:
 
     match &file.bonuses {
         Some(entries) => {
-            for (content, run) in active(entries, now.day) {
+            for (content, timed) in active(entries, local) {
                 if let Content::Bonus { perk, maps } = content {
-                    perk_rows(&mut rows, catalog, span(run), *perk, maps);
+                    perk_rows(&mut rows, catalog, (timed.header(), timed.clock), *perk, maps);
                 }
             }
         }
         None => {
             for day in (view.start..view.end).filter(|day| (day + 4).rem_euclid(7) == WEDNESDAY) {
-                perk_rows(&mut rows, catalog, span(Run { start: day, end: day + 1 }), Perk::Meownesday, &[]);
+                perk_rows(&mut rows, catalog, (span(Run { start: day, end: day + 1 }), None), Perk::Meownesday, &[]);
             }
             for (window, perk) in random_perks(view) {
-                perk_rows(&mut rows, catalog, window, perk, &[]);
+                perk_rows(&mut rows, catalog, (window, None), perk, &[]);
             }
         }
     }
@@ -684,11 +736,11 @@ fn span(run: Run) -> Window {
     Window { start: run.start, start_time: SWITCH, end: run.end, end_time: SWITCH }
 }
 
-fn perk_rows(rows: &mut String, catalog: &Catalog, window: Window, perk: Perk, maps: &[i32]) {
+fn perk_rows(rows: &mut String, catalog: &Catalog, (window, clock): (Window, Option<Clock>), perk: Perk, maps: &[i32]) {
     let marker = match perk {
         Perk::Meownesday => {
             for list in &catalog.meownesday {
-                dated(rows, window, &ids(list));
+                dated(rows, window, &timed_ids(clock, list));
             }
             return;
         }
@@ -699,15 +751,32 @@ fn perk_rows(rows: &mut String, catalog: &Catalog, window: Window, perk: Perk, m
     let defaults = catalog.meownesday.iter().find_map(|list| list.split_first().filter(|(first, _)| **first == marker).map(|(_, rest)| rest)).unwrap_or(&[]);
     let mut list = vec![marker];
     list.extend_from_slice(if maps.is_empty() { defaults } else { maps });
-    dated(rows, window, &ids(&list));
+    dated(rows, window, &timed_ids(clock, &list));
 }
 
 fn ids<T: Display>(ids: &[T]) -> String {
-    let mut tail = format!("{VERSION}\t0\t{}", ids.len());
+    timed_ids(None, ids)
+}
+
+fn timed_ids<T: Display>(clock: Option<Clock>, ids: &[T]) -> String {
+    let mut tail = format!("{VERSION}\t{}\t{}", subs(clock), ids.len());
     for id in ids {
         let _ = write!(tail, "\t{id}");
     }
     tail
+}
+
+fn subs(clock: Option<Clock>) -> String {
+    clock.map_or_else(|| "0".to_owned(), |clock| format!("1\t{clock}"))
+}
+
+fn retimed(tail: &str, clock: Option<Clock>) -> Option<String> {
+    let fields: Vec<&str> = tail.splitn(5, '\t').collect();
+    match (clock, fields.as_slice()) {
+        (None, _) => Some(tail.to_owned()),
+        (Some(clock), [low, high, platform, "0", rest]) => Some(format!("{low}\t{high}\t{platform}\t1\t{clock}\t{rest}")),
+        (Some(_), _) => None,
+    }
 }
 
 fn dated(rows: &mut String, window: Window, tail: &str) {

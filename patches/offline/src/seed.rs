@@ -1,46 +1,32 @@
 use std::{
-    fs::{self, File},
+    fs::File,
     io::Read,
-    sync::atomic::{AtomicU32, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use proxy::{jni::{Env, Object}, log};
+use proxy::{log, save::Entry};
 
-const FILE: &str = "offline-seed";
 const LARGEST: u32 = 0x7fff_ffff;
 const ENTROPY: &str = "/dev/urandom";
 const N: usize = 624;
 const M: usize = 397;
 
-static SEED: AtomicU32 = AtomicU32::new(0);
-
-pub(crate) fn attach(env: Env, activity: Object) {
-    if SEED.load(Ordering::Acquire) != 0 {
-        return;
-    }
-
-    let Some(folder) = env.files_dir(activity) else {
-        log::warn("offline: the app's files folder could not be read; the schedule seed is not kept");
-        SEED.store(fresh(), Ordering::Release);
-        return;
-    };
-
-    let path = format!("{folder}/{FILE}");
-    let kept = fs::read_to_string(&path).ok().and_then(|text| text.trim().parse::<u32>().ok()).filter(|seed| (1..=LARGEST).contains(seed));
-    let seed = kept.unwrap_or_else(|| {
-        let seed = fresh();
-        if let Err(err) = fs::write(&path, seed.to_string()) {
-            log::warn(&format!("offline: the schedule seed could not be saved: {err}"));
-        }
-        log::info(&format!("offline: schedule seed {seed} drawn for this installation"));
-        seed
-    });
-    SEED.store(seed, Ordering::Release);
-}
+static SEED: Entry = Entry::new("offline.seed");
 
 pub(crate) fn value() -> u32 {
-    SEED.load(Ordering::Acquire)
+    SEED.read_or_write(decode, || {
+        let seed = fresh();
+        log::info(&format!("offline: schedule seed {seed} drawn for this account; the game saves it now"));
+        (seed, seed.to_le_bytes().to_vec())
+    })
+}
+
+pub(crate) fn existing() -> Option<u32> {
+    SEED.read(decode)
+}
+
+fn decode(bytes: &[u8]) -> Option<u32> {
+    bytes.try_into().ok().map(u32::from_le_bytes).filter(|seed| (1..=LARGEST).contains(seed))
 }
 
 fn fresh() -> u32 {

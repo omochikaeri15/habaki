@@ -170,13 +170,6 @@ impl Env {
         Some(text)
     }
 
-    pub fn files_dir(self, activity: Object) -> Option<String> {
-        let get_files = self.method(self.class_of(activity)?, c"getFilesDir", c"()Ljava/io/File;")?;
-        let folder = self.call_object(activity, get_files, &[])?;
-        let get_path = self.method(self.class_of(folder)?, c"getAbsolutePath", c"()Ljava/lang/String;")?;
-        self.read_string(self.call_object(folder, get_path, &[])?)
-    }
-
     pub(crate) fn new_object(self, class: Object, constructor: Method, args: &[Value]) -> Option<Object> {
         let new: unsafe extern "C" fn(*mut c_void, Object, Method, *const Value) -> Object = unsafe { self.function(NEW_OBJECT_A) };
         self.checked(unsafe { new(self.raw(), class, constructor, args.as_ptr()) })

@@ -2,7 +2,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::{
     boost::{self, Boost},
-    calendar, club, overrides,
+    calendar, club, gifts, overrides,
     schedule::{self, Boosts},
 };
 
@@ -14,13 +14,15 @@ const AUTH: &str = "nyanko-auth.ponosgames.com";
 const MANAGED_ITEMS: &str = "nyanko-managed-item.ponosgames.com";
 const ITEMS: &str = "nyanko-items.ponosgames.com";
 const SAVE: &str = "nyanko-save.ponosgames.com";
-const JSON: &str = "application/json";
+pub(crate) const JSON: &str = "application/json";
 const TSV: &str = "text/tab-separated-values";
 const CODE_LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
 const INQUIRY_CODE: &str = "offline";
 const UPLOAD: &str = "habaki/upload";
 const NO_UPLOAD: &str = r#"{"url":"https://nyanko-save.ponosgames.com/habaki/upload","key":"","policy":"","x-amz-signature":"","x-amz-credential":"","x-amz-algorithm":"","x-amz-date":"","x-amz-security-token":""}"#;
 const NO_NOTICES: &str = r#"{"notice":{"update":"2020-01-01 00:00:00","data":[]}}"#;
+const PRESENTS: &str = "v3/presents/";
+const RECEPTION: &str = "/reception";
 
 pub(crate) struct Request {
     pub(crate) method: String,
@@ -33,6 +35,7 @@ pub(crate) enum Answer {
     Fail,
     Reply { code: i32, kind: &'static str, headers: Vec<(&'static str, String)>, body: Vec<u8> },
     Download { name: String, start: u64 },
+    Claim { gift: u64, body: Vec<u8> },
 }
 
 pub(crate) fn answer(request: &Request) -> Answer {
@@ -57,8 +60,9 @@ fn service(host: &str, path: &str, nonce: &str) -> Answer {
         (AUTH, "v1/users" | "v1/user/password") => signed(nonce, &format!(r#"{{"password":"{}","passwordRefreshToken":"{}","accountCode":""}}"#, code(16), code(32))),
         (AUTH, "v1/tokens") => signed(nonce, &format!(r#"{{"token":"{}"}}"#, code(40))),
         (MANAGED_ITEMS, "v1/managed-items") => signed(nonce, "{}"),
-        (ITEMS, "v4/presents") => signed(nonce, r#"{"presents":[]}"#),
-        (ITEMS, "v4/presents/count") => signed(nonce, r#"{"count":0}"#),
+        (ITEMS, "v4/presents") => signed(nonce, &gifts::list()),
+        (ITEMS, "v4/presents/count") => signed(nonce, &format!(r#"{{"count":{}}}"#, gifts::count())),
+        (ITEMS, _) => path.strip_prefix(PRESENTS).and_then(|rest| rest.strip_suffix(RECEPTION)).and_then(gifts::claim).map_or(Answer::Fail, |gift| Answer::Claim { gift, body: envelope(nonce, "{}").into_bytes() }),
         _ => Answer::Fail,
     }
 }
@@ -72,7 +76,11 @@ fn save(request: &Request, path: &str, query: &str) -> Answer {
 }
 
 fn signed(nonce: &str, payload: &str) -> Answer {
-    json(200, &format!(r#"{{"statusCode":1,"nonce":"{nonce}","payload":{payload}}}"#))
+    json(200, &envelope(nonce, payload))
+}
+
+fn envelope(nonce: &str, payload: &str) -> String {
+    format!(r#"{{"statusCode":1,"nonce":"{nonce}","payload":{payload}}}"#)
 }
 
 fn nonce(request: &Request, query: &str) -> Option<String> {

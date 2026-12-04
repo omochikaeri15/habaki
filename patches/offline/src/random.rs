@@ -6,8 +6,12 @@ pub(crate) struct Stream(u32);
 
 impl Stream {
     pub(crate) fn new(name: &str) -> Self {
+        Self::seeded(name, seed::value())
+    }
+
+    pub(crate) fn seeded(name: &str, seed: u32) -> Self {
         let hash = name.bytes().fold(0x811C_9DC5_u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193));
-        Self((hash ^ PROJECT_SEED ^ seed::value()).max(1))
+        Self((hash ^ PROJECT_SEED ^ seed).max(1))
     }
 
     pub(crate) fn next(&mut self) -> u32 {

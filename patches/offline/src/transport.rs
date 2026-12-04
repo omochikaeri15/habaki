@@ -10,7 +10,7 @@ use std::{
     time::Instant,
 };
 
-use proxy::{Build, jni::{Env, Method, Object, Shared, Value, Vm}, log, packs, varargs::Args};
+use proxy::{Build, jni::{Env, Method, Object, Shared, Value, Vm}, log, packs, save, varargs::Args};
 
 use super::{
     ads,
@@ -19,13 +19,12 @@ use super::{
     club,
     downloader,
     frame,
+    gifts,
     inquiry,
     prefs,
     sales,
     screen,
-    seed,
     server::{self, Answer, Request},
-    special,
     tickets,
     verify,
     vfs,
@@ -75,6 +74,11 @@ static HANDLE: AtomicI32 = AtomicI32::new(FIRST_HANDLE);
 static PRIMED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
+    if !save::install(build) {
+        log::error("offline: the schedule seed and the patch's other data cannot be kept in the save, so the patch does not run");
+        return false;
+    }
+
     let vm = Vm::new(raw_vm);
 
     let Some(env) = vm.env() else {
@@ -160,6 +164,7 @@ pub(crate) fn request(env: Env, activity: Object, mut args: Args) -> i32 {
         Answer::Fail => "refused".to_string(),
         Answer::Reply { code, body, .. } => format!("answered {code} with {} bytes", body.len()),
         Answer::Download { name, start } => format!("bundled {name} from byte {start}"),
+        Answer::Claim { gift, body } => format!("gift {gift:016x} granted, answered 200 with {} bytes", body.len()),
     };
     log::info(&format!("offline: {} {} ({} bytes): {verdict}", request.method, request.url, request.body.len()));
 
@@ -199,11 +204,8 @@ pub(crate) fn prime(env: Env, object: Object) {
 
 fn attach(env: Env, game: &Game, activity: Object) {
     bundle::attach(env, activity, game.get_assets.0);
-    club::attach(env, activity);
     prefs::attach(env, activity);
     inquiry::attach(env, activity);
-    seed::attach(env, activity);
-    special::attach(env, activity);
     vfs::index();
 }
 
@@ -235,6 +237,7 @@ pub extern "C" fn Java_jp_co_ponos_battlecats_MyActivity_appUpdateDraw(env: *mut
     webview::drain(Env::new(env), class);
     screen::hasten();
     unsafe { (game.update_draw)(env, class) };
+    save::flush();
 }
 
 pub(crate) fn activity() -> Object {
@@ -288,6 +291,10 @@ fn deliver(game: &Game, env: Env, class: Object, item: Pending) {
             }
             Err(Unavailable::Broken) => fail(game, env, class, &item),
         },
+        Answer::Claim { gift, body } => {
+            gifts::record(*gift);
+            respond(game, env, class, &item, 200, (server::JSON, &[]), body);
+        }
     }
 
     env.pop_frame();

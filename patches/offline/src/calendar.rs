@@ -12,17 +12,26 @@ pub(crate) struct Now {
 }
 
 pub(crate) fn now() -> Now {
+    clock().1
+}
+
+pub(crate) fn clock() -> (i64, Now) {
     let seconds: time_t = unsafe { time(ptr::null_mut()) };
     let mut local: tm = unsafe { mem::zeroed() };
 
     if unsafe { localtime_r(&raw const seconds, &raw mut local) }.is_null() {
-        return Now { day: (seconds as i64).div_euclid(86_400), hhmm: 0 };
+        return (seconds as i64, Now { day: (seconds as i64).div_euclid(86_400), hhmm: 0 });
     }
 
-    Now {
+    let now = Now {
         day: days_from_civil(i64::from(local.tm_year) + 1900, (local.tm_mon + 1) as u32, local.tm_mday as u32),
         hhmm: (local.tm_hour * 100 + local.tm_min) as u32,
-    }
+    };
+    (seconds as i64, now)
+}
+
+pub(crate) const fn game_day(now: Now) -> i64 {
+    if now.hhmm < SWITCH { now.day - 1 } else { now.day }
 }
 
 pub(crate) const fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {

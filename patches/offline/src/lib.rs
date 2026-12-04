@@ -19,6 +19,8 @@ mod frame;
 #[cfg(target_os = "android")]
 mod gacha;
 #[cfg(target_os = "android")]
+mod gifts;
+#[cfg(target_os = "android")]
 mod inquiry;
 #[cfg(target_os = "android")]
 mod overrides;

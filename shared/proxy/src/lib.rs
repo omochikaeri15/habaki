@@ -1,5 +1,7 @@
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(any(target_os = "android", test))]
+mod block;
 #[cfg(target_os = "android")]
 pub mod cxx;
 #[cfg(target_os = "android")]
@@ -16,6 +18,8 @@ mod notice;
 #[cfg(target_os = "android")]
 pub mod packs;
 mod patch;
+#[cfg(target_os = "android")]
+pub mod save;
 #[cfg(target_os = "android")]
 pub mod slots;
 #[cfg(target_os = "android")]

@@ -1,0 +1,5 @@
+# repeat	when	rewards	title	body
+always	-	item:202:3,item:203	Welcome	Three Cat Tickets and a Rare Ticket to start with
+weekly	sat,sun 12:00-14:00	item:200:30	Weekend Lunch	30 Cat Food for the weekend
+yearly	1224-1226	unit:43,form:43	Merry Christmas	Cat Machine, true form and all
+monthly	22-22	orb:0:3	Meow Meow Day
