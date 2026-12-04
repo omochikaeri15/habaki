@@ -76,6 +76,7 @@ pub(crate) fn install(build: &Build, vm: *mut c_void) {
 
 unsafe extern "C" fn process_hook(app: *mut c_void) -> usize {
     screen::hasten();
+    inquiry::hide();
     STEPS.get().map_or(0, |steps| unsafe { (steps.process)(app) })
 }
 
@@ -99,5 +100,6 @@ unsafe extern "C" fn draw_hook(app: *mut c_void) -> usize {
     screen::art();
     special::settle();
     inquiry::settle();
+    inquiry::hide();
     STEPS.get().map_or(0, |steps| unsafe { (steps.draw)(app) })
 }

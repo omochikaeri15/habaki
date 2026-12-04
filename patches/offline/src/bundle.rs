@@ -11,7 +11,6 @@ use super::{
 };
 
 const FOLDER: &str = "habaki/download/";
-const MODS: &str = "habaki/";
 const STORE: &str = "store";
 const RECIPE: &str = ".recipe";
 const MODE_RANDOM: c_int = 1;
@@ -196,8 +195,4 @@ pub(crate) fn text(path: &str) -> Option<String> {
     unsafe { AAsset_close(raw) };
 
     String::from_utf8(bytes).map_err(|_| log::warn(&format!("offline: {path} is not UTF-8 text"))).ok()
-}
-
-pub(crate) fn read(name: &str) -> Option<String> {
-    text(&format!("{MODS}{name}"))
 }

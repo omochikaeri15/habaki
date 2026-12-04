@@ -1,4 +1,5 @@
 use std::{
+    cmp::Ordering as Order,
     ptr,
     sync::{
         OnceLock,
@@ -11,6 +12,7 @@ use proxy::{Build, log};
 use super::{
     image,
     jni::{Env, Method, Object, Shared},
+    screen,
     varargs::Args,
 };
 
@@ -24,10 +26,20 @@ struct Patch {
     replacement: &'static [u8],
 }
 
+struct Button {
+    list: usize,
+    vtable: usize,
+    shown: usize,
+    storage: usize,
+    callback: usize,
+}
+
 struct Target {
     build: &'static str,
     patches: &'static [Patch],
     qr: &'static [Patch],
+    lower: &'static [Patch],
+    button: Button,
     texts: usize,
 }
 
@@ -40,6 +52,9 @@ const KEY: usize = 4 * WORD;
 const VALUE: usize = KEY + 3 * WORD;
 const DEPTH: usize = 64;
 const LONG: u8 = 1;
+const QR: i32 = 3;
+const ID: usize = 4 * WORD;
+const HELD: usize = 5 * WORD;
 
 const TABLE: &[Target] = &[
     Target {
@@ -51,10 +66,12 @@ const TABLE: &[Target] = &[
             Patch { offset: 0xa0_f905, expected: &[0x74, 0x43], replacement: &[0xeb, 0x43] },
             Patch { offset: 0xa0_f5b8, expected: &[0x48, 0x83, 0xf3, 0x01], replacement: &[0xb3, 0x01, 0x90, 0x90] },
         ],
-        qr: &[
-            Patch { offset: 0xa0_8bf4, expected: &[0xbe, 0x01, 0x00, 0x00, 0x00], replacement: &[0x31, 0xf6, 0x90, 0x90, 0x90] },
-            Patch { offset: 0xa1_7391, expected: &[0x83, 0xf8, 0x04], replacement: &[0x83, 0xf8, 0x7f] },
+        qr: &[Patch { offset: 0xa1_7391, expected: &[0x83, 0xf8, 0x04], replacement: &[0x83, 0xf8, 0x7f] }],
+        lower: &[
+            Patch { offset: 0xa0_a430, expected: &[0x81, 0xc1, 0x31, 0x02, 0x00, 0x00], replacement: &[0x81, 0xc1, 0x54, 0x02, 0x00, 0x00] },
+            Patch { offset: 0xa0_a4f7, expected: &[0xb9, 0x31, 0x02, 0x00, 0x00], replacement: &[0xb9, 0x54, 0x02, 0x00, 0x00] },
         ],
+        button: Button { list: 0x2e40, vtable: 0xc2_5c38, shown: 0x65, storage: 0x30, callback: 0x50 },
         texts: 0xc3_dfd0,
     },
     Target {
@@ -66,10 +83,12 @@ const TABLE: &[Target] = &[
             Patch { offset: 0x95_e264, expected: &[0x60, 0x02, 0x00, 0x36], replacement: &[0x13, 0x00, 0x00, 0x14] },
             Patch { offset: 0x95_df04, expected: &[0x35, 0x01, 0x40, 0xd2], replacement: &[0x35, 0x00, 0x80, 0xd2] },
         ],
-        qr: &[
-            Patch { offset: 0x95_82e4, expected: &[0x21, 0x00, 0x80, 0x52], replacement: &[0xe1, 0x03, 0x1f, 0x2a] },
-            Patch { offset: 0x96_4ad0, expected: &[0x1f, 0x11, 0x00, 0x71], replacement: &[0x1f, 0xfd, 0x01, 0x71] },
+        qr: &[Patch { offset: 0x96_4ad0, expected: &[0x1f, 0x11, 0x00, 0x71], replacement: &[0x1f, 0xfd, 0x01, 0x71] }],
+        lower: &[
+            Patch { offset: 0x95_9468, expected: &[0x22, 0xc5, 0x08, 0x11], replacement: &[0x22, 0x51, 0x09, 0x11] },
+            Patch { offset: 0x95_94ec, expected: &[0x28, 0x46, 0x80, 0x52], replacement: &[0x88, 0x4a, 0x80, 0x52] },
         ],
+        button: Button { list: 0x2e40, vtable: 0xb5_7098, shown: 0x65, storage: 0x30, callback: 0x50 },
         texts: 0xb6_f510,
     },
     Target {
@@ -81,10 +100,12 @@ const TABLE: &[Target] = &[
             Patch { offset: 0x8b_616c, expected: &[0x10, 0x00, 0x00, 0x0a], replacement: &[0x10, 0x00, 0x00, 0xea] },
             Patch { offset: 0x8b_5d98, expected: &[0x01, 0x40, 0x20, 0xe2], replacement: &[0x01, 0x40, 0xa0, 0xe3] },
         ],
-        qr: &[
-            Patch { offset: 0x8a_f0ac, expected: &[0x01, 0x10, 0xa0, 0xe3], replacement: &[0x00, 0x10, 0xa0, 0xe3] },
-            Patch { offset: 0x8b_e2c4, expected: &[0x04, 0x00, 0x50, 0xe3], replacement: &[0x7f, 0x00, 0x50, 0xe3] },
+        qr: &[Patch { offset: 0x8b_e2c4, expected: &[0x04, 0x00, 0x50, 0xe3], replacement: &[0x7f, 0x00, 0x50, 0xe3] }],
+        lower: &[
+            Patch { offset: 0x8b_0a18, expected: &[0x31, 0x12, 0x00, 0xe3], replacement: &[0x54, 0x12, 0x00, 0xe3] },
+            Patch { offset: 0x8b_0b0c, expected: &[0x31, 0x22, 0x00, 0xe3], replacement: &[0x54, 0x22, 0x00, 0xe3] },
         ],
+        button: Button { list: 0x1eb8, vtable: 0xa5_faa8, shown: 0x45, storage: 0x28, callback: 0x38 },
         texts: 0xa6_bcd4,
     },
     Target {
@@ -96,16 +117,19 @@ const TABLE: &[Target] = &[
             Patch { offset: 0xa2_8846, expected: &[0x74, 0x46], replacement: &[0xeb, 0x46] },
             Patch { offset: 0xa2_84e8, expected: &[0x83, 0xf0, 0x01], replacement: &[0xb0, 0x01, 0x90] },
         ],
-        qr: &[
-            Patch { offset: 0xa2_0bc7, expected: &[0xc7, 0x44, 0x24, 0x04, 0x01, 0x00, 0x00, 0x00], replacement: &[0xc7, 0x44, 0x24, 0x04, 0x00, 0x00, 0x00, 0x00] },
-            Patch { offset: 0xa3_1367, expected: &[0x83, 0xf8, 0x04], replacement: &[0x83, 0xf8, 0x7f] },
+        qr: &[Patch { offset: 0xa3_1367, expected: &[0x83, 0xf8, 0x04], replacement: &[0x83, 0xf8, 0x7f] }],
+        lower: &[
+            Patch { offset: 0xa2_29a2, expected: &[0x81, 0xc2, 0x31, 0x02, 0x00, 0x00], replacement: &[0x81, 0xc2, 0x54, 0x02, 0x00, 0x00] },
+            Patch { offset: 0xa2_2a6c, expected: &[0xb8, 0x31, 0x02, 0x00, 0x00], replacement: &[0xb8, 0x54, 0x02, 0x00, 0x00] },
         ],
+        button: Button { list: 0x1e68, vtable: 0xc4_e788, shown: 0x45, storage: 0x28, callback: 0x38 },
         texts: 0xc5_a9fc,
     },
 ];
 
 static METHOD: OnceLock<Shared> = OnceLock::new();
 static TEXTS: OnceLock<usize> = OnceLock::new();
+static HIDDEN: OnceLock<(usize, &'static Button)> = OnceLock::new();
 static FRAMES: AtomicU32 = AtomicU32::new(0);
 
 pub(crate) fn install(build: &Build) {
@@ -136,7 +160,19 @@ pub(crate) fn install(build: &Build) {
             log::warn("offline: the QR code button could not be patched completely");
         }
     } else {
-        log::warn("offline: the QR code button's code does not match; the button stays");
+        log::warn("offline: the QR code button's code does not match; tapping it still opens the code");
+    }
+
+    if target.lower.iter().all(|patch| image::holds(base, patch.offset, patch.expected)) {
+        if !target.lower.iter().all(|patch| image::patch(base, patch.offset, patch.replacement)) {
+            log::warn("offline: the options page code could not be moved completely");
+        }
+    } else {
+        log::warn("offline: the options page code's placement does not match; it stays where it is");
+    }
+
+    if HIDDEN.set((base, &target.button)).is_err() {
+        log::warn("offline: the QR code button was located twice");
     }
 
     if TEXTS.set(base + target.texts).is_err() {
@@ -171,6 +207,42 @@ pub(crate) fn settle() {
         stack.push(unsafe { ((node + LEFT) as *const usize).read() });
         stack.push(unsafe { ((node + RIGHT) as *const usize).read() });
     }
+}
+
+pub(crate) fn hide() {
+    let Some(((base, button), app)) = HIDDEN.get().zip(screen::app()) else {
+        return;
+    };
+
+    let Some(node) = find(unsafe { ((app + button.list + ROOT) as *const usize).read() }) else {
+        return;
+    };
+
+    let held = unsafe { ((node + HELD) as *const usize).read() };
+    if held == 0 {
+        return;
+    }
+
+    let storage = held + button.storage;
+    let callback = unsafe { ((held + button.callback) as *const usize).read() };
+    if callback == storage && unsafe { (storage as *const usize).read() } == base + button.vtable {
+        unsafe { ((held + button.shown) as *mut u8).write(0) };
+    }
+}
+
+fn find(mut node: usize) -> Option<usize> {
+    for _ in 0..DEPTH {
+        if node == 0 {
+            return None;
+        }
+        let next = match unsafe { ((node + ID) as *const i32).read() }.cmp(&QR) {
+            Order::Greater => LEFT,
+            Order::Less => RIGHT,
+            Order::Equal => return Some(node),
+        };
+        node = unsafe { ((node + next) as *const usize).read() };
+    }
+    None
 }
 
 fn key_at(node: usize) -> Option<&'static [u8]> {

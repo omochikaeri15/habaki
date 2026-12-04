@@ -11,7 +11,7 @@ use std::{
 use proxy::{Build, log};
 
 use super::{
-    bundle,
+    boost::{self, Boost},
     cxx::Text,
     image,
     jni::{Env, Object},
@@ -25,7 +25,6 @@ const DESTROY: usize = 4;
 const DESTROY_DEALLOCATE: usize = 5;
 const UNSUPPORTED: &CStr = c"This mod does not support the officers club system.";
 const STATE: &str = "offline-club";
-const SETTINGS: &str = "club.tsv";
 const END: u64 = 2_145_916_800;
 
 struct Addresses {
@@ -195,7 +194,7 @@ unsafe extern "C" fn join(this: *mut c_void, button: *mut c_void, state: *const 
         return unsafe { (game.join)(this, button, state) };
     }
 
-    if !allowed() {
+    if !boost::on(Boost::Club) {
         notice(game);
         return;
     }
@@ -207,7 +206,7 @@ unsafe extern "C" fn join(this: *mut c_void, button: *mut c_void, state: *const 
 pub(crate) fn flip() {
     let game = GAME.get();
 
-    if !allowed() {
+    if !boost::on(Boost::Club) {
         match game {
             Some(game) => notice(game),
             None => log::warn("offline: the club is not allowed by this mod, and its dialog could not be shown"),
@@ -247,16 +246,6 @@ fn notice(game: &Game) {
 
     unsafe { (game.show_dialog)((game.app + at.dialogs) as *mut c_void, &raw const text, 0, 0, DIALOG_KIND, &raw mut callback) };
     callback.release();
-}
-
-fn allowed() -> bool {
-    bundle::read(SETTINGS).is_none_or(|text| {
-        !text
-            .lines()
-            .filter(|line| !line.starts_with('#'))
-            .filter_map(|line| line.split_once('\t'))
-            .any(|(key, value)| key.trim() == "allowed" && value.trim() == "no")
-    })
 }
 
 fn toggle() {
@@ -305,5 +294,5 @@ pub(crate) fn attach(env: Env, activity: Object) {
 }
 
 pub(crate) fn member() -> Option<(u64, u64)> {
-    (MEMBER.load(Ordering::Acquire) && allowed()).then(|| (START.load(Ordering::Acquire).min(END - 1), END))
+    (MEMBER.load(Ordering::Acquire) && boost::on(Boost::Club)).then(|| (START.load(Ordering::Acquire).min(END - 1), END))
 }

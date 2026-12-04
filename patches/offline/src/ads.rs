@@ -10,7 +10,10 @@ use std::{
 
 use proxy::log;
 
-use super::jni::{Env, Method, Object, Shared};
+use super::{
+    boost::{self, Boost},
+    jni::{Env, Method, Object, Shared},
+};
 
 const AD_INFO: &str = r#"{"adNetwork":"offline","auctionId":"offline"}"#;
 const NETWORK: &str = "offline";
@@ -31,6 +34,8 @@ enum Event {
 const INITIALIZE: &[Event] = &[Event::Initialized];
 const LOAD: &[Event] = &[Event::Ready];
 const SHOW: &[Event] = &[Event::Opened, Event::Rewarded, Event::Closed];
+const NOTHING: &[Event] = &[];
+const WITHHELD: &[Event] = &[Event::Opened, Event::Closed];
 
 struct Ads {
     init: Shared,
@@ -78,7 +83,7 @@ fn game(name: &CStr) -> Option<*mut c_void> {
 }
 
 pub(crate) fn available(method: Method) -> Option<u8> {
-    ADS.get().filter(|ads| !method.is_null() && ads.available.0 == method).map(|_| 1)
+    ADS.get().filter(|ads| !method.is_null() && ads.available.0 == method).map(|_| u8::from(boost::on(Boost::Ad)))
 }
 
 pub(crate) fn answer(env: Env, method: Method) -> bool {
@@ -86,16 +91,18 @@ pub(crate) fn answer(env: Env, method: Method) -> bool {
         return false;
     };
 
-    let Some(events) = [(ads.init, INITIALIZE), (ads.load, LOAD), (ads.show, SHOW)].into_iter().find_map(|(id, events)| (id.0 == method).then_some(events)) else {
+    let rewarded = boost::on(Boost::Ad);
+    let (load, show) = if rewarded { (LOAD, SHOW) } else { (NOTHING, WITHHELD) };
+    let Some(events) = [(ads.init, INITIALIZE), (ads.load, load), (ads.show, show)].into_iter().find_map(|(id, events)| (id.0 == method).then_some(events)) else {
         return false;
     };
 
     if ads.show.0 == method {
-        log::info("offline: rewarded ad granted without showing one");
+        log::info(if rewarded { "offline: rewarded ad granted without showing one" } else { "offline: ad rewards are off in boost.tsv; the ad closes without one" });
         for &event in events {
             deliver(ads, env, event);
         }
-        GRANTED.store(true, Ordering::Release);
+        GRANTED.store(rewarded, Ordering::Release);
         return true;
     }
 

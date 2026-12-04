@@ -28,6 +28,7 @@ const SPECIAL_DAYS: i64 = 7;
 const BASE_DROUGHT: i64 = 60;
 const SPECIAL_DROUGHT: i64 = 150;
 const COLLAB_DAYS: i64 = 14;
+const COLLAB_GUARANTEED: i64 = 7;
 const COLLAB_EVERY: i64 = 7;
 const COLLAB_START: usize = 400;
 const COLLAB_STEP: usize = 200;
@@ -244,7 +245,11 @@ fn overrides(catalog: &Catalog, collabs: &[CollabRun], spans: &Spans, day: i64) 
         .banners
         .iter()
         .filter_map(|banner| match (banner.kind, collab) {
-            (Kind::Collab(name), Some(active)) if name == active.name => Some(Shown { set: banner.set, rates: banner.rates, run: active.run, draw: Draw::Plain }),
+            (Kind::Collab(name), Some(active)) if name == active.name => {
+                let turn = active.run.end - COLLAB_GUARANTEED;
+                let (run, draw) = if day < turn { (Run { start: active.run.start, end: turn }, Draw::Plain) } else { (Run { start: turn, end: active.run.end }, Draw::Guaranteed) };
+                Some(Shown { set: banner.set, rates: banner.rates, run, draw })
+            }
             _ => None,
         })
         .collect();

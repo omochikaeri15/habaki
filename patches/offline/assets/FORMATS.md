@@ -1,7 +1,7 @@
 # Formats
 These files let a mod decide the offline schedule instead of leaving it to chance.
 
-The patch reads `banner.tsv`, `event.tsv`, `mission.tsv`, `bonus.tsv`, `login.tsv` and `club.tsv` when they are there, and makes the rest up on its own when they are not.
+The patch reads `banner.tsv`, `event.tsv`, `mission.tsv`, `bonus.tsv`, `login.tsv` and `boost.tsv` when they are there, and makes the rest up on its own when they are not.
 
 Each line is one entry. Columns are separated by tabs. Lines starting with `#` are notes and are skipped, and so are empty lines.
 
@@ -69,15 +69,15 @@ Replaces every login reward the patch adds on its own: the seasonal and collab o
 
 - `login` is a login reward ID from the game's data, from `35000` up.
 
-## club.tsv
-Says whether the Officers' Club can be used.
+## boost.tsv
+Turns the Officers' Club and ad rewards on or off.
 
-`allowed` `yes` or `no`
+`boost` `on` or `off`
 
-- `yes`: the club's web pages turn it on and off instead of opening.
-- `no`: those pages show "This mod does not support the officers club system." and the club stays off.
+- `club`: the Officers' Club. `on`: the button that offers to buy it turns it on and off instead. `off`: that button shows "This mod does not support the officers club system." and the club stays off.
+- `ad`: rewarded ads. `on`: every ad reward is given at once, without an ad. `off`: the game finds no ad to show, so no ad rewards are given.
 
-Without the file, the club is allowed.
+Unlike the other files, a boost this file leaves out stays on, and so does everything without the file.
 
 ## Examples
-`banner.tsv`, `event.tsv`, `mission.tsv`, `bonus.tsv`, `login.tsv` and `club.tsv` beside this file show every form.
+`banner.tsv`, `event.tsv`, `mission.tsv`, `bonus.tsv`, `login.tsv` and `boost.tsv` beside this file show every form.

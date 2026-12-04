@@ -1,6 +1,6 @@
 use proxy::log;
 
-use super::{bundle, calendar};
+use super::{calendar, packs};
 
 const DEFAULT_RATES: [u32; 5] = [0, 7000, 2500, 500, 0];
 const WEEKDAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -55,7 +55,7 @@ pub(crate) fn load() -> Overrides {
 }
 
 fn read(name: &str, content: fn(&[&str]) -> Option<Content>) -> Option<Vec<Entry>> {
-    let text = bundle::read(name)?;
+    let text = String::from_utf8_lossy(&packs::read(name)?).into_owned();
     let entries = text
         .lines()
         .enumerate()

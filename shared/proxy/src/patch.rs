@@ -66,13 +66,35 @@ pub struct Edit {
     pub value: &'static str,
 }
 
+pub struct Text {
+    pub name: &'static str,
+    pub value: &'static str,
+}
+
 pub struct Patch {
     pub name: &'static str,
     pub required: bool,
     pub permissions: &'static [Permission],
     pub downloads: bool,
+    pub editable: bool,
     pub files: &'static [File],
     pub edits: &'static [Edit],
     pub assets: &'static [&'static str],
+    pub strings: &'static [Text],
     pub builds: &'static [Build],
+}
+
+impl Patch {
+    pub const DEFAULT: Self = Self {
+        name: "",
+        required: false,
+        permissions: &[],
+        downloads: false,
+        editable: false,
+        files: &[],
+        edits: &[],
+        assets: &[],
+        strings: &[],
+        builds: &[],
+    };
 }

@@ -8,7 +8,7 @@ mod patch;
 #[cfg(target_os = "android")]
 pub use android::{Member, Next, OnLoad, load, original};
 pub use note::{Note, note, note_len, validate};
-pub use patch::{Build, Edit, File, Patch, Permission, Region};
+pub use patch::{Build, Edit, File, Patch, Permission, Region, Text};
 
 #[macro_export]
 macro_rules! patch {
