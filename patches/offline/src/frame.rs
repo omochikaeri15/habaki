@@ -9,7 +9,7 @@ use std::{
 
 use proxy::{Build, image, jni::Vm, log, slots};
 
-use super::{ads, inquiry, screen, special, transport, webview};
+use super::{ads, inquiry, screen, special, tickets, transport, webview};
 
 type Step = unsafe extern "C" fn(*mut c_void) -> usize;
 type Settle = unsafe extern "C" fn(*mut c_void);
@@ -101,5 +101,6 @@ unsafe extern "C" fn draw_hook(app: *mut c_void) -> usize {
     special::settle();
     inquiry::settle();
     inquiry::hide();
+    tickets::settle();
     STEPS.get().map_or(0, |steps| unsafe { (steps.draw)(app) })
 }

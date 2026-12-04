@@ -45,6 +45,8 @@ mod stage;
 #[cfg(target_os = "android")]
 mod server;
 #[cfg(target_os = "android")]
+mod tickets;
+#[cfg(target_os = "android")]
 mod transport;
 #[cfg(target_os = "android")]
 mod verify;

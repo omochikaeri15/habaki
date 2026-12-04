@@ -33,7 +33,7 @@ Replaces every banner and capsule: the random ones, the collabs, the seasonal on
 - `capsule` `position` `set` `rates`
   - An event capsule, the kind paid with special items. `position` is its place in the list, from `0`.
 - `none` `text`
-  - Turns the gacha off while it runs. `text` is optional: the line shown instead. Leave it out for "This mod does not support the gacha system."
+  - Turns the gacha off while it runs, the normal gacha included, and hides the tickets the player holds. `text` is optional: the line shown instead. Leave it out for "This mod does not support the gacha system."
 - `normal`
   - Brings the normal gacha back while it runs.
 

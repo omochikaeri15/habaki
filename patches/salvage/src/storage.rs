@@ -1,4 +1,4 @@
-use std::{ffi::c_void, mem, sync::OnceLock};
+use std::{cmp::Ordering, ffi::c_void, mem, sync::OnceLock};
 
 use proxy::{Build, image, log};
 
@@ -10,6 +10,9 @@ const TECH: i32 = 2;
 const TECHS: i32 = 10;
 const SLOTS: usize = 128;
 const CELL: usize = 8;
+const WORD: usize = size_of::<usize>();
+const KEY: usize = 3 * WORD + 4;
+const HELD: usize = KEY + 4;
 
 struct Addresses {
     build: &'static str,
@@ -23,6 +26,7 @@ struct Addresses {
     ids: usize,
     kinds: usize,
     capacity: usize,
+    held: usize,
 }
 
 const TABLE: &[Addresses] = &[
@@ -38,6 +42,7 @@ const TABLE: &[Addresses] = &[
         ids: 0x33_5840,
         kinds: 0x33_5c40,
         capacity: 0x3210,
+        held: 0x10c0,
     },
     Addresses {
         build: "d0fb41f0a8376c57634dbbff78be8b20b74af34a",
@@ -51,6 +56,7 @@ const TABLE: &[Addresses] = &[
         ids: 0x33_5840,
         kinds: 0x33_5c40,
         capacity: 0x3210,
+        held: 0x10c0,
     },
     Addresses {
         build: "0d9a0ca4c0c48a0317b2f07a996910fc587c077e",
@@ -64,6 +70,7 @@ const TABLE: &[Addresses] = &[
         ids: 0x2c_8308,
         kinds: 0x2c_8708,
         capacity: 0x2150,
+        held: 0xba0,
     },
     Addresses {
         build: "5dceb1d1188b0bede090e70987aa823161a08844",
@@ -77,6 +84,7 @@ const TABLE: &[Addresses] = &[
         ids: 0x2c_8298,
         kinds: 0x2c_8698,
         capacity: 0x20f8,
+        held: 0xb78,
     },
 ];
 
@@ -90,6 +98,7 @@ struct Game {
     ids: usize,
     kinds: usize,
     capacity: usize,
+    held: usize,
 }
 
 static GAME: OnceLock<Game> = OnceLock::new();
@@ -123,6 +132,7 @@ pub(crate) fn install(build: &Build, _: *mut c_void) -> bool {
         ids: app + at.ids,
         kinds: app + at.kinds,
         capacity: app + at.capacity,
+        held: app + at.held,
     };
 
     GAME.set(game).is_ok()
@@ -135,7 +145,10 @@ unsafe extern "C" fn grant(row: i32, amount: i32, flag: u32, app: *mut c_void) {
     };
 
     match tech(game, row) {
-        Some(tech) => store(game, tech, amount),
+        Some(tech) => {
+            show_held(game, row, tech);
+            store(game, tech, amount);
+        }
         None => unsafe { (game.original)(row, amount, flag, app) },
     }
 }
@@ -163,6 +176,22 @@ fn store(game: &Game, tech: i32, amount: i32) {
         write(game, game.ids + slot * CELL, tech);
         write(game, game.kinds + slot * CELL, TECH);
         log::info(&format!("salvage: a dropped Tech item ({tech}) went to Cat Storage slot {slot}"));
+    }
+}
+
+fn show_held(game: &Game, row: i32, tech: i32) {
+    let held = (0..SLOTS).filter(|slot| decode(game.kinds + slot * CELL) == TECH && decode(game.ids + slot * CELL) == tech).count();
+    let mut node = unsafe { ((game.held + WORD) as *const usize).read() };
+
+    while node != 0 {
+        node = match row.cmp(&unsafe { ((node + KEY) as *const i32).read() }) {
+            Ordering::Less => unsafe { (node as *const usize).read() },
+            Ordering::Greater => unsafe { ((node + WORD) as *const usize).read() },
+            Ordering::Equal => {
+                unsafe { ((node + HELD) as *mut i32).write(i32::try_from(held).unwrap_or(i32::MAX)) };
+                return;
+            }
+        };
     }
 }
 

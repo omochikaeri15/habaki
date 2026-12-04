@@ -134,6 +134,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "triptych"
+version = "0.1.0"
+dependencies = [
+ "proxy",
+]
+
+[[package]]
 name = "twox-hash"
 version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

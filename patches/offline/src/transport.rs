@@ -26,6 +26,7 @@ use super::{
     seed,
     server::{self, Answer, Request},
     special,
+    tickets,
     verify,
     vfs,
     webview,
@@ -95,6 +96,7 @@ pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
     verify::install(build);
     sales::install(build);
     inquiry::install(build);
+    tickets::install(build);
     vfs::install();
     frame::install(build, raw_vm);
 

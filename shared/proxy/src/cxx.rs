@@ -1,3 +1,5 @@
+use std::slice;
+
 use super::{log, original};
 
 type Release = unsafe extern "C" fn(usize);
@@ -12,6 +14,18 @@ pub struct Text {
 impl Text {
     pub fn long(bytes: &[u8]) -> Self {
         Self { capacity: (bytes.len() + 1).next_multiple_of(16) | 1, length: bytes.len(), data: bytes.as_ptr() }
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        let start = (&raw const *self).cast::<u8>();
+        let head = unsafe { start.read() };
+
+        if head & 1 == 0 {
+            let length = usize::from(head >> 1).min(size_of::<Self>() - 1);
+            return unsafe { slice::from_raw_parts(start.add(1), length) };
+        }
+
+        if self.data.is_null() { &[] } else { unsafe { slice::from_raw_parts(self.data, self.length) } }
     }
 }
 
