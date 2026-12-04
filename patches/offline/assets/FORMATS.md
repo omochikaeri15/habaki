@@ -26,7 +26,7 @@ Replaces every banner and capsule: the random ones, the collabs, the seasonal on
 `repeat` `when` `type` ...
 
 - `banner` `slot` `set` `rates` `text`
-  - `slot` is where the banner shows: `0`, `1` or `2` for the three running banners, `4` and `5` for the permanent spots.
+  - `slot` is where the banner shows: `0` to `3` for the four running banners, `4` and `5` for the permanent spots.
   - `set` is the banner's set ID from the game's data.
   - `rates` is optional: five numbers separated by commas, out of 10000, for normal, rare, super rare, uber rare and legend rare. Leave it out, or write `-`, for `0,7000,2500,500,0`.
   - `text` is optional: the line shown under the banner. Leave it out for none.
@@ -36,7 +36,7 @@ Replaces every banner and capsule: the random ones, the collabs, the seasonal on
   - Turns the gacha off while it runs. `text` is optional: the line shown instead. Leave it out for "This mod does not support the gacha system."
 
 ## event.tsv
-Replaces every stage event: the random ones, the collabs, the weekly, monthly and yearly ones, the seasonal and the periodic ones. Without the file, three to six random events run at once beside the regular ones.
+Replaces every stage event: the random ones, the collabs, the weekly, monthly and yearly ones, the seasonal and the periodic ones. Without the file, five to ten random events run at once beside the regular ones.
 
 `repeat` `when` `ids`
 
@@ -71,12 +71,13 @@ Replaces every login reward the patch adds on its own: the seasonal and collab o
 - `login` is a login reward ID from the game's data, from `35000` up.
 
 ## boost.tsv
-Turns the Officers' Club and ad rewards on or off.
+Turns the Officers' Club, ad rewards and the daily Cat Ticket on or off.
 
 `boost` `on` or `off`
 
 - `club`: the Officers' Club. `on`: the button that offers to buy it turns it on and off instead. `off`: that button shows "This mod does not support the officers club system." and the club stays off.
 - `ad`: rewarded ads. `on`: every ad reward is given at once, without an ad. `off`: the game finds no ad to show, so no ad rewards are given.
+- `ticket`: the daily Cat Ticket. `on`: one free Cat Ticket every day, at the first login after midnight. `off`: none.
 
 Unlike the other files, a boost this file leaves out stays on, and so does everything without the file.
 

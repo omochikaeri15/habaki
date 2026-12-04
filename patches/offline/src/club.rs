@@ -34,6 +34,8 @@ struct Addresses {
     show_dialog_head: [u8; 16],
     dialog: usize,
     dialog_call: usize,
+    browser: usize,
+    browser_head: [u8; 16],
 }
 
 const TABLE: &[Addresses] = &[
@@ -50,6 +52,8 @@ const TABLE: &[Addresses] = &[
         show_dialog_head: [0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec],
         dialog: 0xc1_f3b0,
         dialog_call: 0x86_c450,
+        browser: 0x86_89a0,
+        browser_head: [0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x48, 0x81, 0xec, 0xc8, 0x00, 0x00, 0x00],
     },
     Addresses {
         build: "d0fb41f0a8376c57634dbbff78be8b20b74af34a",
@@ -64,6 +68,8 @@ const TABLE: &[Addresses] = &[
         show_dialog_head: [0xff, 0x83, 0x03, 0xd1, 0xfd, 0x7b, 0x08, 0xa9, 0xfb, 0x4b, 0x00, 0xf9, 0xfa, 0x67, 0x0a, 0xa9],
         dialog: 0xb5_0810,
         dialog_call: 0x7e_c9b0,
+        browser: 0x7e_908c,
+        browser_head: [0xff, 0x03, 0x04, 0xd1, 0xfd, 0x7b, 0x0d, 0xa9, 0xf6, 0x57, 0x0e, 0xa9, 0xf4, 0x4f, 0x0f, 0xa9],
     },
     Addresses {
         build: "0d9a0ca4c0c48a0317b2f07a996910fc587c077e",
@@ -78,6 +84,8 @@ const TABLE: &[Addresses] = &[
         show_dialog_head: [0xf0, 0x4f, 0x2d, 0xe9, 0x1c, 0xb0, 0x8d, 0xe2, 0x4c, 0xd0, 0x4d, 0xe2, 0x00, 0x50, 0xa0, 0xe1],
         dialog: 0xa5_c664,
         dialog_call: 0x71_4678,
+        browser: 0x71_0620,
+        browser_head: [0xf0, 0x48, 0x2d, 0xe9, 0x10, 0xb0, 0x8d, 0xe2, 0x70, 0xd0, 0x4d, 0xe2, 0x00, 0x40, 0xa0, 0xe1],
     },
     Addresses {
         build: "5dceb1d1188b0bede090e70987aa823161a08844",
@@ -92,10 +100,13 @@ const TABLE: &[Addresses] = &[
         show_dialog_head: [0x55, 0x89, 0xe5, 0x53, 0x57, 0x56, 0x83, 0xec, 0x6c, 0xe8, 0x00, 0x00, 0x00, 0x00, 0x5b, 0x81],
         dialog: 0xc4_b344,
         dialog_call: 0x85_9dd0,
+        browser: 0x85_5a50,
+        browser_head: [0x55, 0x89, 0xe5, 0x53, 0x57, 0x56, 0x83, 0xec, 0x7c, 0xe8, 0x00, 0x00, 0x00, 0x00, 0x5b, 0x81],
     },
 ];
 
 type Join = unsafe extern "C" fn(*mut c_void, *mut c_void, *const i32);
+type Browse = unsafe extern "C" fn(*mut c_void, i32);
 type Request = unsafe extern "C" fn(*mut c_void, *mut Function, bool);
 type ShowDialog = unsafe extern "C" fn(*mut c_void, *const Text, i32, i32, i32, *mut Function);
 type Release = unsafe extern "C" fn(*mut Function);
@@ -167,6 +178,14 @@ pub(crate) fn install(build: &Build) {
     if !slots::write((base + at.join_slot) as *mut *const c_void, join as Join as *const c_void) {
         log::warn("offline: the club button could not be taken over");
     }
+
+    if !image::detour(base, at.browser, &at.browser_head, browse as Browse as usize) {
+        log::warn("offline: the Gold Pass button could not be taken over; it opens its page, which flips the club");
+    }
+}
+
+unsafe extern "C" fn browse(_: *mut c_void, _: i32) {
+    flip();
 }
 
 fn matches(base: usize, at: &Addresses) -> bool {

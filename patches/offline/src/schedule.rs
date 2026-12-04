@@ -10,6 +10,11 @@ use super::{
 const VERSION: &str = "150700\t999999\t0";
 const GATE: &str = "999999\t999999\t0";
 const NO_GACHA: &str = "This mod does not support the gacha system.";
+const TICKET_EVENT: u32 = 90_202;
+const CAT_TICKET: u32 = 202;
+const TICKET_TITLE: &str = "Daily Cat Ticket";
+const TICKET_TEXT: &str = "Get one free Cat Ticket every day!";
+const DAILY: u32 = 1;
 const LOOKAHEAD: i64 = 30;
 const HORIZON: i64 = 14;
 const ENDLESS: i64 = 365;
@@ -64,7 +69,6 @@ const SEASONS: &[(&str, u32, u32)] = &[
 pub(crate) struct Files {
     pub(crate) sale: String,
     pub(crate) gatya: String,
-    pub(crate) item: String,
 }
 
 #[derive(Clone, Copy)]
@@ -120,7 +124,16 @@ pub(crate) fn generate(now: Now, overrides: &Overrides) -> Files {
     let collabs = if overrides.banners.is_some() || overrides.events.is_some() { Vec::new() } else { collab_runs(&collab_names(catalog), until) };
     let spans = season_spans(catalog);
 
-    Files { sale: sale(catalog, now, &collabs, &spans, overrides), gatya: gatya(catalog, now, &collabs, &spans, overrides), item: wrap(String::new()) }
+    Files { sale: sale(catalog, now, &collabs, &spans, overrides), gatya: gatya(catalog, now, &collabs, &spans, overrides) }
+}
+
+pub(crate) fn items(now: Now, ticket: bool) -> String {
+    if !ticket {
+        return wrap(String::new());
+    }
+
+    let endless = calendar::stamp(now.day + ENDLESS);
+    wrap(format!("20200101\t0\t{endless}\t0\t{VERSION}\t0\t{TICKET_EVENT}\t{CAT_TICKET}\t1\t{TICKET_TITLE}\t{TICKET_TEXT}\t0\t0\t{DAILY}\n"))
 }
 
 fn active(entries: &[Entry], day: i64) -> impl Iterator<Item = (&Content, Run)> {

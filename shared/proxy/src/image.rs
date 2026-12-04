@@ -15,6 +15,31 @@ pub fn holds(base: usize, offset: usize, expected: &[u8]) -> bool {
     found == expected
 }
 
+pub fn detour(base: usize, offset: usize, expected: &[u8], target: usize) -> bool {
+    let jump = jump(target);
+    jump.len() <= expected.len() && holds(base, offset, expected) && patch(base, offset, &jump)
+}
+
+#[cfg(target_arch = "x86_64")]
+fn jump(target: usize) -> Vec<u8> {
+    [&[0xff, 0x25, 0x00, 0x00, 0x00, 0x00][..], &(target as u64).to_le_bytes()].concat()
+}
+
+#[cfg(target_arch = "aarch64")]
+fn jump(target: usize) -> Vec<u8> {
+    [&[0x50, 0x00, 0x00, 0x58, 0x00, 0x02, 0x1f, 0xd6][..], &(target as u64).to_le_bytes()].concat()
+}
+
+#[cfg(target_arch = "arm")]
+fn jump(target: usize) -> Vec<u8> {
+    [&[0x04, 0xf0, 0x1f, 0xe5][..], &(target as u32).to_le_bytes()].concat()
+}
+
+#[cfg(target_arch = "x86")]
+fn jump(target: usize) -> Vec<u8> {
+    [&[0x68][..], &(target as u32).to_le_bytes(), &[0xc3]].concat()
+}
+
 pub fn patch(base: usize, offset: usize, bytes: &[u8]) -> bool {
     let addr = base + offset;
 

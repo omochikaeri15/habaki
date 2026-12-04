@@ -1,6 +1,9 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::{calendar, club, overrides, schedule};
+use super::{
+    boost::{self, Boost},
+    calendar, club, overrides, schedule,
+};
 
 const ASSETS: &str = "nyanko-assets.ponosgames.com";
 const BACKUPS: &str = "nyanko-backups.ponosgames.com";
@@ -111,15 +114,12 @@ fn events(path: &str) -> Answer {
     let file = path.rsplit('/').next().unwrap_or("");
 
     match file {
-        "sale.tsv" | "gatya.tsv" | "item.tsv" => {
+        "sale.tsv" | "gatya.tsv" => {
             let files = schedule::generate(calendar::now(), &overrides::load());
-            let body = match file {
-                "sale.tsv" => files.sale,
-                "gatya.tsv" => files.gatya,
-                _ => files.item,
-            };
+            let body = if file == "sale.tsv" { files.sale } else { files.gatya };
             Answer::Reply { code: 200, kind: TSV, headers: Vec::new(), body: body.into_bytes() }
         }
+        "item.tsv" => Answer::Reply { code: 200, kind: TSV, headers: Vec::new(), body: schedule::items(calendar::now(), boost::on(Boost::Ticket)).into_bytes() },
         "control.json" => json(200, &format!(r#"{{"timestamp":{}}}"#, now())),
         "event.json" => json(200, NO_NOTICES),
         _ if file.starts_with("adcontrol") => json(200, r#"{"ad_control":[]}"#),
@@ -137,7 +137,7 @@ fn club(path: &str) -> Answer {
 
 fn membership(check: bool, start: u64, end: u64) -> String {
     let extension = if check { r#","isExtension":true"# } else { "" };
-    format!(r#"{{"clubId":1,"accumulationCount":1,"validPeriod":{{"total":{{"startTimestamp":{start},"endTimestamp":{end}}}}}{extension}}}"#)
+    format!(r#"{{"clubId":0,"accumulationCount":1,"validPeriod":{{"total":{{"startTimestamp":{start},"endTimestamp":{end}}}}}{extension}}}"#)
 }
 
 fn json(code: i32, body: &str) -> Answer {

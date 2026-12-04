@@ -19,6 +19,7 @@ const PAGES: &[(&str, &str)] = &[
 ];
 const SHOWN: &[&str] = &["file:///android_asset/user_info_"];
 const CLUB: &str = "/club/";
+const GOLD_PASS: &str = "/goldmembers";
 const CLOSE: &str = "function://close";
 const INQUIRY: &str = "\noffline\n";
 const FIRST_VIEW: i32 = 0x4000_0000;
@@ -492,7 +493,7 @@ fn open(state: &mut State, handle: i32, url: String) -> bool {
         return false;
     };
 
-    let answer = if url.contains(CLUB) {
+    let answer = if url.contains(CLUB) && url.contains(GOLD_PASS) {
         CLUB_FLIP.store(true, Ordering::Release);
         log::info(&format!("offline: club page in WebView {handle} flips the club and is closed without loading"));
         CLOSE
