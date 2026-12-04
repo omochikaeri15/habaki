@@ -1,4 +1,7 @@
-use std::{collections::VecDeque, fmt::{Display, Write}};
+use std::{
+    collections::VecDeque,
+    fmt::{self, Display, Formatter, Write},
+};
 
 use super::{
     calendar::{self, EPOCH, Now, SWITCH},
@@ -10,11 +13,60 @@ use super::{
 const VERSION: &str = "150700\t999999\t0";
 const GATE: &str = "999999\t999999\t0";
 const NO_GACHA: &str = "This mod does not support the gacha system.";
-const TICKET_EVENT: u32 = 90_202;
-const CAT_TICKET: u32 = 202;
-const TICKET_TITLE: &str = "Daily Cat Ticket";
-const TICKET_TEXT: &str = "Get one free Cat Ticket every day!";
+const FIRST: i64 = calendar::day_of_stamp(20_200_101);
 const DAILY: u32 = 1;
+const LOGIN_EVENTS: u32 = 100_000;
+const STAMPS: &str = "Login Stamps";
+const STAMPS_TEXT: &str = "Log in each day for a new stamp";
+const PROGRESS: (u32, u32) = (7, 0);
+const MEOW_MEOW_DAY: u32 = 22;
+const RARE_TICKET: u32 = 203;
+const LEADERSHIP: u32 = 220;
+const TICKET: Gift = Gift { event: 2, days: Days::Every, item: 202, amount: 1, title: "Daily Cat Ticket", text: "Get one free Cat Ticket every day!", progress: PROGRESS, bound: None };
+const CLUB: Gift = Gift { event: 5100, days: Days::Every, item: 930, amount: 0, title: "Officers' Club Stamps", text: "Members get 30 Cat Food each day, up to 600", progress: PROGRESS, bound: None };
+const GIFTS: [Gift; 7] = [
+    Gift { event: 2382, days: Days::Monthly(MEOW_MEOW_DAY), item: RARE_TICKET, amount: 1, title: "Meow Meow Day", text: "A free Rare Ticket every 22nd", progress: PROGRESS, bound: None },
+    Gift { event: 2383, days: Days::Monthly(MEOW_MEOW_DAY), item: LEADERSHIP, amount: 1, title: "Meow Meow Day", text: "A free Leadership every 22nd", progress: PROGRESS, bound: None },
+    Gift { event: 2502, days: Days::Weekly(1 << WEDNESDAY), item: LEADERSHIP, amount: 1, title: "Meow-nesday Gift", text: "A free Leadership every Wednesday", progress: (1, 0), bound: None },
+    Gift { event: 51_177, days: Days::Every, item: 949, amount: 0, title: "Welcome Back", text: "A gift each day for coming back", progress: PROGRESS, bound: None },
+    Gift { event: 52_198, days: Days::Every, item: 35_030, amount: 0, title: "Welcome Back Gift", text: "A little something for coming back", progress: (100, 0), bound: Some((1100, 2)) },
+    Gift { event: 52_199, days: Days::Every, item: 35_031, amount: 0, title: "Welcome Back Gift", text: "A little something for coming back", progress: (1100, 0), bound: Some((1300, 2)) },
+    Gift { event: 52_200, days: Days::Every, item: 35_032, amount: 0, title: "Welcome Back Gift", text: "A little something for coming back", progress: (1300, 0), bound: None },
+];
+const NAMES: &[(&str, &str)] = &[
+    ("lunar-new-year", "Lunar New Year"),
+    ("spring", "Spring"),
+    ("easter", "Easter"),
+    (RAINY, "Rainy Season"),
+    ("june-bride", "June Bride"),
+    ("summer", "Summer"),
+    ("halloween", "Halloween"),
+    ("christmas", "Christmas"),
+    ("baki", "Baki"),
+    ("betakkuma", "Betakkuma"),
+    ("crash-fever", "Crash Fever"),
+    ("demon-slayer", "Demon Slayer"),
+    ("evangelion", "Evangelion"),
+    ("fate-stay-night-heavens-feel", "Heaven's Feel"),
+    ("hatsune-miku", "Hatsune Miku"),
+    ("madoka-magica", "Madoka Magica"),
+    ("mentiori", "Mentori"),
+    ("merc-storia", "Merc Storia"),
+    ("metal-slug", "Metal Slug"),
+    ("neo-mushroom-garden", "Mushroom Garden"),
+    ("pac-man", "PAC-MAN"),
+    ("pikotaro", "Pikotaro"),
+    ("power-pro-baseball", "Power Pro Baseball"),
+    ("princess-punt", "Princess Punt"),
+    ("ranma-1/2", "Ranma 1/2"),
+    ("rurouni-kenshin", "Rurouni Kenshin"),
+    ("shakurel", "Shakurel Planet"),
+    ("shoumetsu-toshi", "Shoumetsu Toshi"),
+    ("sonic", "Sonic"),
+    ("street-fighter", "Street Fighter"),
+    ("tower-of-saviors", "Tower of Saviors"),
+    ("world-trigger", "World Trigger"),
+];
 const LOOKAHEAD: i64 = 30;
 const HORIZON: i64 = 14;
 const ENDLESS: i64 = 365;
@@ -72,6 +124,40 @@ pub(crate) struct Files {
 }
 
 #[derive(Clone, Copy)]
+pub(crate) struct Boosts {
+    pub(crate) ticket: bool,
+    pub(crate) club: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Days {
+    Every,
+    Monthly(u32),
+    Weekly(u32),
+}
+
+impl Display for Days {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Every => write!(formatter, "0"),
+            Self::Monthly(day) => write!(formatter, "1\t0\t1\t{day}\t0\t0"),
+            Self::Weekly(mask) => write!(formatter, "1\t0\t0\t{mask}\t0"),
+        }
+    }
+}
+
+struct Gift<'a> {
+    event: u32,
+    days: Days,
+    item: u32,
+    amount: u32,
+    title: &'a str,
+    text: &'a str,
+    progress: (u32, u32),
+    bound: Option<(u32, u32)>,
+}
+
+#[derive(Clone, Copy)]
 struct Run {
     start: i64,
     end: i64,
@@ -118,22 +204,83 @@ struct Shown {
 }
 
 pub(crate) fn generate(now: Now, overrides: &Overrides) -> Files {
-    let now = Now { day: if now.hhmm < SWITCH { now.day - 1 } else { now.day }, ..now };
+    let now = game_day(now);
     let catalog = catalog();
-    let until = now.day + LOOKAHEAD;
-    let collabs = if overrides.banners.is_some() || overrides.events.is_some() { Vec::new() } else { collab_runs(&collab_names(catalog), until) };
+    let collabs = collabs(catalog, now, overrides);
     let spans = season_spans(catalog);
 
     Files { sale: sale(catalog, now, &collabs, &spans, overrides), gatya: gatya(catalog, now, &collabs, &spans, overrides) }
 }
 
-pub(crate) fn items(now: Now, ticket: bool) -> String {
-    if !ticket {
-        return wrap(String::new());
+pub(crate) fn items(now: Now, overrides: &Overrides, boosts: Boosts) -> String {
+    let now = game_day(now);
+    let catalog = catalog();
+    let always = Window { start: FIRST, start_time: 0, end: now.day + ENDLESS, end_time: 0 };
+    let mut rows = String::new();
+
+    let fixed = [boosts.ticket.then_some(&TICKET), boosts.club.then_some(&CLUB)];
+    for gift in fixed.into_iter().flatten().chain(&GIFTS) {
+        item_row(&mut rows, always, gift);
     }
 
-    let endless = calendar::stamp(now.day + ENDLESS);
-    wrap(format!("20200101\t0\t{endless}\t0\t{VERSION}\t0\t{TICKET_EVENT}\t{CAT_TICKET}\t1\t{TICKET_TITLE}\t{TICKET_TEXT}\t0\t0\t{DAILY}\n"))
+    for (id, run) in logins(catalog, now, &collabs(catalog, now, overrides), &season_spans(catalog), overrides) {
+        let title = catalog.logins.iter().find(|login| login.id == id).and_then(|login| display_name(login.kind)).map_or_else(|| STAMPS.to_owned(), |name| format!("{name} {STAMPS}"));
+        item_row(&mut rows, span(run), &Gift { event: LOGIN_EVENTS + id, days: Days::Every, item: id, amount: 0, title: &title, text: STAMPS_TEXT, progress: PROGRESS, bound: None });
+    }
+
+    wrap(rows)
+}
+
+fn game_day(now: Now) -> Now {
+    Now { day: if now.hhmm < SWITCH { now.day - 1 } else { now.day }, ..now }
+}
+
+fn collabs(catalog: &Catalog, now: Now, overrides: &Overrides) -> Vec<CollabRun> {
+    if overrides.banners.is_some() || overrides.events.is_some() { Vec::new() } else { collab_runs(&collab_names(catalog), now.day + LOOKAHEAD) }
+}
+
+fn logins(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file: &Overrides) -> Vec<(u32, Run)> {
+    let collab = collab_at(collabs, now.day);
+    let mut running: Vec<(u32, Run)> = Vec::new();
+
+    match &file.logins {
+        Some(entries) => {
+            for (content, run) in active(entries, now.day) {
+                if let Content::Login(id) = content
+                    && !running.iter().any(|(taken, _)| taken == id)
+                {
+                    running.push((*id, run));
+                }
+            }
+        }
+        None => {
+            for login in &catalog.logins {
+                let run = match login.kind {
+                    Kind::Season(name) => spans.run(name, now.day),
+                    Kind::Collab(name) => collab.filter(|active| active.name == name).map(|active| active.run),
+                    _ => None,
+                };
+                if let Some(run) = run {
+                    running.push((login.id, run));
+                }
+            }
+        }
+    }
+
+    running
+}
+
+fn display_name(kind: Kind) -> Option<&'static str> {
+    let (Kind::Season(label) | Kind::Collab(label)) = kind else {
+        return None;
+    };
+    NAMES.iter().find(|(key, _)| *key == label).map(|(_, name)| *name)
+}
+
+fn item_row(rows: &mut String, window: Window, gift: &Gift) {
+    let bound = gift.bound.map_or_else(String::new, |(value, mode)| format!("\t0\t0\t{value}\t{mode}"));
+    let (progress, mode) = gift.progress;
+    dated(rows, window, &format!("{VERSION}\t{}\t{}\t{}\t{}\t{}\t{}\t{progress}\t{mode}\t{DAILY}{bound}", gift.days, gift.event, gift.item, gift.amount, gift.title, gift.text));
 }
 
 fn active(entries: &[Entry], day: i64) -> impl Iterator<Item = (&Content, Run)> {
@@ -358,15 +505,20 @@ fn pick(catalog: &Catalog, stream: &mut Stream, day: i64, last_seen: &[i64], bus
 }
 
 fn gatya(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file: &Overrides) -> String {
-    let endless = calendar::stamp(now.day + ENDLESS);
     let mut rows = String::new();
 
-    if file.banners.is_none() {
+    let normal = match &file.banners {
+        Some(entries) => active(entries, now.day).filter(|(content, _)| matches!(content, Content::Normal)).map(|(_, run)| run).max_by_key(|run| run.end).map(span),
+        None => Some(Window { start: FIRST, start_time: 0, end: now.day + ENDLESS, end_time: SWITCH }),
+    };
+    if let Some(window) = normal {
         for tail in &catalog.gatya {
-            let _ = writeln!(rows, "20200101\t0\t{endless}\t{SWITCH}\t{tail}");
+            dated(&mut rows, window, tail);
         }
+    }
 
-        let forever = Run { start: calendar::day_of_stamp(20_200_101), end: now.day + ENDLESS };
+    if file.banners.is_none() {
+        let forever = Run { start: FIRST, end: now.day + ENDLESS };
         for banner in catalog.banners.iter().filter(|banner| banner.kind == Kind::Permanent) {
             let slot = if banner.rates[4] > 0 { LEGEND_SLOT } else { PLATINUM_SLOT };
             gatya_row(&mut rows, Row { kind: RARE, slot, shown: Shown { set: banner.set, rates: banner.rates, run: forever, draw: Draw::Plain }, price: 0, version: VERSION, message: "" });
@@ -456,28 +608,7 @@ fn sale(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file:
 
         for bundle in &catalog.bundles {
             for window in occurrences(bundle, spans, view) {
-                sale_row(&mut rows, window, bundle.tail);
-            }
-        }
-    }
-
-    let collab = collab_at(collabs, now.day);
-    let generated_logins = if file.logins.is_some() { &[][..] } else { &catalog.logins[..] };
-    for login in generated_logins {
-        let run = match login.kind {
-            Kind::Season(name) => spans.run(name, now.day),
-            Kind::Collab(name) => collab.filter(|active| active.name == name).map(|active| active.run),
-            _ => None,
-        };
-        if let Some(run) = run {
-            sale_row(&mut rows, span(run), &ids(&[login.id]));
-        }
-    }
-
-    if let Some(entries) = &file.logins {
-        for (content, run) in active(entries, now.day) {
-            if let Content::Login(id) = content {
-                sale_row(&mut rows, span(run), &ids(&[*id]));
+                dated(&mut rows, window, bundle.tail);
             }
         }
     }
@@ -486,13 +617,13 @@ fn sale(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file:
         Some(entries) => {
             for (content, run) in active(entries, now.day) {
                 if let Content::Ids(list) = content {
-                    sale_row(&mut rows, span(run), &ids(list));
+                    dated(&mut rows, span(run), &ids(list));
                 }
             }
         }
         None => {
             for (window, tail) in random_events(catalog, view) {
-                sale_row(&mut rows, window, tail);
+                dated(&mut rows, window, tail);
             }
         }
     }
@@ -501,7 +632,7 @@ fn sale(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file:
         Some(entries) => {
             for (content, run) in active(entries, now.day) {
                 if let Content::Ids(list) = content {
-                    sale_row(&mut rows, span(run), &ids(list));
+                    dated(&mut rows, span(run), &ids(list));
                 }
             }
         }
@@ -510,7 +641,7 @@ fn sale(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file:
                 let _ = writeln!(rows, "20200101\t0\t{endless}\t{SWITCH}\t{tail}");
             }
             for (window, tail) in random_missions(catalog, view) {
-                sale_row(&mut rows, window, tail);
+                dated(&mut rows, window, tail);
             }
         }
     }
@@ -536,11 +667,11 @@ fn sale(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, file:
     for collab in collabs.iter().filter(|collab| collab.run.start < view.end && view.start < collab.run.end) {
         let window = Window { start: collab.run.start, start_time: SWITCH, end: collab.run.end, end_time: SWITCH };
         for bundle in catalog.bundles.iter().filter(|bundle| bundle.kind == Kind::Collab(collab.name)) {
-            sale_row(&mut rows, window, bundle.tail);
+            dated(&mut rows, window, bundle.tail);
         }
         for maps in catalog.collabs.iter().filter(|maps| maps.name == collab.name) {
             if !maps.steady.is_empty() {
-                sale_row(&mut rows, window, &ids(&maps.steady));
+                dated(&mut rows, window, &ids(&maps.steady));
             }
             rotation(&mut rows, now, collab.run, &maps.rotate);
         }
@@ -557,7 +688,7 @@ fn perk_rows(rows: &mut String, catalog: &Catalog, window: Window, perk: Perk, m
     let marker = match perk {
         Perk::Meownesday => {
             for list in &catalog.meownesday {
-                sale_row(rows, window, &ids(list));
+                dated(rows, window, &ids(list));
             }
             return;
         }
@@ -568,7 +699,7 @@ fn perk_rows(rows: &mut String, catalog: &Catalog, window: Window, perk: Perk, m
     let defaults = catalog.meownesday.iter().find_map(|list| list.split_first().filter(|(first, _)| **first == marker).map(|(_, rest)| rest)).unwrap_or(&[]);
     let mut list = vec![marker];
     list.extend_from_slice(if maps.is_empty() { defaults } else { maps });
-    sale_row(rows, window, &ids(&list));
+    dated(rows, window, &ids(&list));
 }
 
 fn ids<T: Display>(ids: &[T]) -> String {
@@ -579,7 +710,7 @@ fn ids<T: Display>(ids: &[T]) -> String {
     tail
 }
 
-fn sale_row(rows: &mut String, window: Window, tail: &str) {
+fn dated(rows: &mut String, window: Window, tail: &str) {
     let _ = writeln!(rows, "{}\t{}\t{}\t{}\t{tail}", calendar::stamp(window.start), window.start_time, calendar::stamp(window.end), window.end_time);
 }
 
@@ -600,7 +731,7 @@ fn rotation(rows: &mut String, now: Now, run: Run, maps: &[u32]) {
         let end = (start + ROTATE_MINUTES).min(last);
         if start < to && from < end {
             let window = Window { start: start.div_euclid(1440), start_time: clock(start), end: end.div_euclid(1440), end_time: clock(end) };
-            sale_row(rows, window, &ids(&[maps[turn % maps.len()]]));
+            dated(rows, window, &ids(&[maps[turn % maps.len()]]));
         }
         start = end;
         turn += 1;

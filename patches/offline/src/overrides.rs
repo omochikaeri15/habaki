@@ -1,9 +1,12 @@
+use std::ops::Range;
+
 use proxy::{log, packs};
 
 use super::calendar;
 
 const DEFAULT_RATES: [u32; 5] = [0, 7000, 2500, 500, 0];
 const WEEKDAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const LOGINS: [Range<u32>; 2] = [900..1000, 35_000..100_000];
 
 #[derive(Clone, Copy)]
 pub(crate) enum When {
@@ -26,6 +29,7 @@ pub(crate) enum Content {
     Banner { slot: usize, set: u32, rates: [u32; 5], text: String },
     Capsule { position: usize, set: u32, rates: [u32; 5] },
     NoGacha { text: String },
+    Normal,
     Ids(Vec<u32>),
     Login(u32),
     Bonus { perk: Perk, maps: Vec<i32> },
@@ -48,7 +52,7 @@ pub(crate) fn load() -> Overrides {
     Overrides {
         banners: read("banner.tsv", banner),
         events: read("event.tsv", |cells| ids(cells.first()?).map(Content::Ids)),
-        logins: read("login.tsv", |cells| cells.first()?.parse().ok().map(Content::Login)),
+        logins: read("login.tsv", login),
         bonuses: read("bonus.tsv", bonus),
         missions: read("mission.tsv", |cells| ids(cells.first()?).map(Content::Ids)),
     }
@@ -109,10 +113,16 @@ fn text(cell: Option<&&str>) -> String {
 fn banner(cells: &[&str]) -> Option<Content> {
     match *cells.first()? {
         "none" => Some(Content::NoGacha { text: text(cells.get(1)) }),
+        "normal" => Some(Content::Normal),
         "banner" => Some(Content::Banner { slot: cells.get(1)?.parse().ok()?, set: cells.get(2)?.parse().ok()?, rates: rates(cells.get(3))?, text: text(cells.get(4)) }),
         "capsule" => Some(Content::Capsule { position: cells.get(1)?.parse().ok()?, set: cells.get(2)?.parse().ok()?, rates: rates(cells.get(3))? }),
         _ => None,
     }
+}
+
+fn login(cells: &[&str]) -> Option<Content> {
+    let id = cells.first()?.parse().ok()?;
+    LOGINS.iter().any(|range| range.contains(&id)).then_some(Content::Login(id))
 }
 
 fn bonus(cells: &[&str]) -> Option<Content> {

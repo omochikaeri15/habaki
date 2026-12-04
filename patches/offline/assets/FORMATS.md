@@ -21,7 +21,7 @@ The first two columns of every line in `banner.tsv`, `event.tsv`, `mission.tsv`,
 Days change at 11:00, like the game's own events. Dates are the device's.
 
 ## banner.tsv
-Replaces every banner and capsule: the random ones, the collabs, the seasonal ones and the permanent ones.
+Replaces every banner and capsule: the random ones, the collabs, the seasonal ones and the permanent ones. The normal gacha goes too, unless a `normal` line brings it back.
 
 `repeat` `when` `type` ...
 
@@ -34,6 +34,8 @@ Replaces every banner and capsule: the random ones, the collabs, the seasonal on
   - An event capsule, the kind paid with special items. `position` is its place in the list, from `0`.
 - `none` `text`
   - Turns the gacha off while it runs. `text` is optional: the line shown instead. Leave it out for "This mod does not support the gacha system."
+- `normal`
+  - Brings the normal gacha back while it runs.
 
 ## event.tsv
 Replaces every stage event: the random ones, the collabs, the weekly, monthly and yearly ones, the seasonal and the periodic ones. Without the file, five to ten random events run at once beside the regular ones.
@@ -64,18 +66,18 @@ Replaces Meow-nesday and the random bonuses. Without the file, Meow-nesday runs 
 To have Meow-nesday on the 22nd as well, add a `monthly` `22-22` `meownesday` line. To never have it, leave it out.
 
 ## login.tsv
-Replaces every login reward the patch adds on its own: the seasonal and collab ones.
+Replaces every login reward the patch adds on its own: the seasonal and collab ones. The everyday gifts stay: Meow Meow Day on the 22nd, the Meow-nesday gift, the welcome back rewards and the Officers' Club stamps.
 
 `repeat` `when` `login`
 
-- `login` is a login reward ID from the game's data, from `35000` up.
+- `login` is a login reward ID from the game's data: `900` to `999`, or from `35000` up.
 
 ## boost.tsv
 Turns the Officers' Club, ad rewards and the daily Cat Ticket on or off.
 
 `boost` `on` or `off`
 
-- `club`: the Officers' Club. `on`: the button that offers to buy it turns it on and off instead. `off`: that button shows "This mod does not support the officers club system." and the club stays off.
+- `club`: the Officers' Club. `on`: the button that offers to buy it turns it on and off instead, and members get its login stamps. `off`: that button shows "This mod does not support the officers club system." and the club stays off.
 - `ad`: rewarded ads. `on`: every ad reward is given at once, without an ad. `off`: the game finds no ad to show, so no ad rewards are given.
 - `ticket`: the daily Cat Ticket. `on`: one free Cat Ticket every day, at the first login after midnight. `off`: none.
 

@@ -2,7 +2,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::{
     boost::{self, Boost},
-    calendar, club, overrides, schedule,
+    calendar, club, overrides,
+    schedule::{self, Boosts},
 };
 
 const ASSETS: &str = "nyanko-assets.ponosgames.com";
@@ -119,7 +120,10 @@ fn events(path: &str) -> Answer {
             let body = if file == "sale.tsv" { files.sale } else { files.gatya };
             Answer::Reply { code: 200, kind: TSV, headers: Vec::new(), body: body.into_bytes() }
         }
-        "item.tsv" => Answer::Reply { code: 200, kind: TSV, headers: Vec::new(), body: schedule::items(calendar::now(), boost::on(Boost::Ticket)).into_bytes() },
+        "item.tsv" => {
+            let boosts = Boosts { ticket: boost::on(Boost::Ticket), club: boost::on(Boost::Club) };
+            Answer::Reply { code: 200, kind: TSV, headers: Vec::new(), body: schedule::items(calendar::now(), &overrides::load(), boosts).into_bytes() }
+        }
         "control.json" => json(200, &format!(r#"{{"timestamp":{}}}"#, now())),
         "event.json" => json(200, NO_NOTICES),
         _ if file.starts_with("adcontrol") => json(200, r#"{"ad_control":[]}"#),
