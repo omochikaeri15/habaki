@@ -17,6 +17,9 @@ const GATE: &str = "999999\t999999\t0";
 const NO_GACHA: &str = "This mod does not support the gacha system.";
 const FIRST: i64 = calendar::day_of_stamp(20_200_101);
 const DAILY: u32 = 1;
+const STARTER_TYPE_FIELD: usize = 4;
+const STARTER_SINGLE: &str = "2";
+const STARTER_ELEVEN: &str = "3";
 const LOGIN_EVENTS: u32 = 100_000;
 const STAMPS: &str = "Login Stamps";
 const STAMPS_TEXT: &str = "Log in each day for a new stamp";
@@ -683,13 +686,11 @@ fn gatya(catalog: &Catalog, (now, local): (Now, Now), collabs: &[CollabRun], spa
         }
         None => Vec::new(),
     };
-    if file.banners.is_none() {
-        for tail in &catalog.gatya {
-            dated(&mut rows, Window { start: FIRST, start_time: 0, end: now.day + ENDLESS, end_time: SWITCH }, tail);
-        }
+    for tail in catalog.gatya.iter().filter(|tail| file.banners.is_none() || starter_special(tail)) {
+        dated(&mut rows, Window { start: FIRST, start_time: 0, end: now.day + ENDLESS, end_time: SWITCH }, tail);
     }
     for timed in normal {
-        for tail in catalog.gatya.iter().filter_map(|tail| retimed(tail, timed.clock)) {
+        for tail in catalog.gatya.iter().filter(|tail| !starter_special(tail)).filter_map(|tail| retimed(tail, timed.clock)) {
             dated(&mut rows, timed.header(), &tail);
         }
     }
@@ -905,6 +906,10 @@ fn timed_ids<T: Display>(clock: Option<Clock>, ids: &[T]) -> String {
 
 fn subs(clock: Option<Clock>) -> String {
     clock.map_or_else(|| "0".to_owned(), |clock| format!("1\t{clock}"))
+}
+
+fn starter_special(tail: &str) -> bool {
+    matches!(tail.split('\t').nth(STARTER_TYPE_FIELD), Some(STARTER_SINGLE | STARTER_ELEVEN))
 }
 
 fn retimed(tail: &str, clock: Option<Clock>) -> Option<String> {
