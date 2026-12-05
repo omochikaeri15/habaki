@@ -85,7 +85,7 @@ impl State {
     }
 }
 
-pub(crate) fn hex(parts: &[&[u8]]) -> [u8; 32] {
+pub fn hex(parts: &[&[u8]]) -> [u8; 32] {
     let mut state = State::new();
     for part in parts {
         state.update(part);

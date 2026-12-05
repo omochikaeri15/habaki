@@ -4,17 +4,20 @@ use std::{
     mem,
     ptr::NonNull,
     slice,
+    sync::OnceLock,
 };
 
 use libc::{PT_LOAD, PT_NOTE, RTLD_NOLOAD, RTLD_NOW, dl_iterate_phdr, dl_phdr_info, dlerror, dlopen, dlsym};
 
-use super::{Build, Patch, log, notice};
+use super::{Build, Patch, jni::Vm, log, notice};
 
 const ORIGINAL: &CStr = c"libponos-lib.so";
 const ENTRY: &CStr = c"JNI_OnLoad";
 const JNI_ERR: i32 = -1;
 const JNI_VERSION_1_6: i32 = 0x0001_0006;
 const NT_GNU_BUILD_ID: usize = 3;
+
+static VM: OnceLock<Vm> = OnceLock::new();
 
 pub type OnLoad = unsafe extern "C" fn(*mut c_void, *mut c_void) -> i32;
 
@@ -41,6 +44,7 @@ impl Outcome {
 }
 
 pub fn load(members: &[Member], vm: *mut c_void) -> Next {
+    VM.get_or_init(|| Vm::new(vm));
     let name = members.iter().map(|member| member.patch.name).collect::<Vec<_>>().join(" + ");
     let required = members.iter().any(|member| member.patch.required);
     let handle = unsafe { dlopen(ORIGINAL.as_ptr(), RTLD_NOW | RTLD_NOLOAD) };
@@ -130,6 +134,10 @@ pub fn original(symbol: &CStr) -> Option<NonNull<c_void>> {
     }
 
     NonNull::new(unsafe { dlsym(handle, symbol.as_ptr()) })
+}
+
+pub(crate) fn vm() -> Option<Vm> {
+    VM.get().copied()
 }
 
 pub fn own_build_id() -> Option<Vec<u8>> {

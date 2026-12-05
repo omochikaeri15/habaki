@@ -6,13 +6,10 @@ use std::{
 };
 
 use libc::{FILE, SEEK_CUR, SEEK_END, SEEK_SET, pread64, stat as Stat};
-use proxy::{image, imports, log};
+use proxy::{apk, image, imports, jni::Env, log};
 
-use super::{bundle, payload};
+use super::{bundle, payload::Entry};
 
-const FOLDER: &str = "habaki/download";
-const STORE: &str = "habaki/download/store";
-const RECIPE: &str = ".recipe";
 const FIRST_FAKE: c_int = 0x7000_0000;
 const MODE: u32 = 0o100_444;
 
@@ -30,13 +27,8 @@ unsafe extern "C" {
     fn AAssetManager_fromJava(env: *mut c_void, manager: *mut c_void) -> *mut c_void;
 }
 
-struct Entry {
-    size: u64,
-    pieces: Vec<(u64, u64, u64)>,
-}
-
 struct Index {
-    files: HashMap<String, Entry>,
+    files: HashMap<&'static str, &'static Entry>,
     fd: c_int,
     start: u64,
 }
@@ -92,42 +84,17 @@ pub(crate) fn index() {
         return;
     }
 
-    let mut names: Vec<String> = bundle::names(FOLDER).into_iter().filter(|name| name.ends_with(RECIPE)).collect();
-    names.sort_unstable();
-
-    let mut files: HashMap<String, Entry> = HashMap::new();
-    let mut recipes = 0;
-    for name in &names {
-        let Some(text) = bundle::text(&format!("{FOLDER}/{name}")) else {
-            continue;
-        };
-        let Some(entries) = payload::entries(&text) else {
-            log::warn(&format!("offline: recipe {name} could not be read; its files will be downloaded"));
-            continue;
-        };
-        recipes += 1;
-        for entry in entries {
-            let mut at = 0;
-            let pieces = entry
-                .pieces
-                .iter()
-                .filter(|(_, length)| *length > 0)
-                .map(|&(offset, length)| {
-                    let piece = (at, offset, length);
-                    at += length;
-                    piece
-                })
-                .collect();
-            files.insert(entry.name.to_string(), Entry { size: entry.size, pieces });
-        }
-    }
-
-    let Some((fd, start, _)) = bundle::descriptor(STORE) else {
-        log::error("offline: the payload store has no file descriptor; payload files will be downloaded");
+    let Some(list) = bundle::list() else {
         return;
     };
 
-    log::info(&format!("offline: {} files from {recipes} recipes are served from the bundled store", files.len()));
+    let Some((fd, start)) = bundle::descriptor() else {
+        log::error("offline: ServerLocal.pack has no file descriptor; payload files will be downloaded");
+        return;
+    };
+
+    let files: HashMap<&str, &Entry> = list.entries().iter().map(|entry| (entry.name.as_str(), entry)).collect();
+    log::info(&format!("offline: {} files are served from ServerLocal.pack", files.len()));
     if INDEX.set(Index { files, fd, start }).is_err() {
         log::warn("offline: the payload index was built twice");
         return;
@@ -140,7 +107,7 @@ fn verify() {
     let Some(index) = INDEX.get() else {
         return;
     };
-    let Some((name, entry)) = index.files.iter().filter(|(name, entry)| name.ends_with(".list") && entry.size > 64).min_by_key(|(name, _)| name.len()) else {
+    let Some((&name, &entry)) = index.files.iter().filter(|(name, entry)| name.ends_with(".list") && entry.size > 64).min_by_key(|(name, _)| name.len()) else {
         return;
     };
 
@@ -171,7 +138,7 @@ fn verify() {
     unsafe { libc::fclose(file) };
 
     let mut asset = [0u8; 64];
-    let peeked = entry.pieces.first().map_or(0, |&(_, offset, _)| bundle::peek(STORE, offset, &mut asset));
+    let peeked = entry.pieces.first().map_or(0, |&(_, offset, _)| bundle::peek(offset, &mut asset));
     let asset_same = peeked == 64 && expected.len() >= 64 && asset[..] == expected[..64];
     let same = at == whole.len() && whole == expected;
     let tail_same = tail_read == 16 && tail[..] == expected[middle as usize..middle as usize + 16];
@@ -195,7 +162,7 @@ fn lookup(path: *const c_char) -> Option<&'static Entry> {
     if !path.starts_with('/') {
         return None;
     }
-    index.files.get(path.rsplit('/').next()?)
+    index.files.get(path.rsplit('/').next()?).copied()
 }
 
 fn path_is_absolute(path: *const c_char) -> bool {
@@ -223,11 +190,11 @@ fn fake_size(fd: c_int) -> Option<u64> {
 unsafe extern "C" fn from_java_hook(env: *mut c_void, manager: *mut c_void) -> *mut c_void {
     let native = unsafe { AAssetManager_fromJava(env, manager) };
 
-    if bundle::adopt(native) {
+    if apk::adopt(Env::new(env), manager, native) {
         log::info("offline: the game's AssetManager was adopted at its first use");
-        index();
     }
 
+    index();
     native
 }
 

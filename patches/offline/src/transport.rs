@@ -10,12 +10,12 @@ use std::{
     time::Instant,
 };
 
-use proxy::{Build, dispatch, jni::{Env, Method, Object, Shared, Value, Vm}, log, packs, save, varargs::Args};
+use proxy::{Build, apk, dispatch, jni::{Env, Method, Object, Shared, Value, Vm}, log, packs, save, varargs::Args};
 
 use super::{
     account,
     ads,
-    bundle::{self, Payload, Unavailable},
+    bundle::{Payload, Unavailable},
     calls,
     club,
     control,
@@ -54,7 +54,6 @@ struct Game {
     byte_buffer: Shared,
     allocate_direct: Shared,
     map_get: Shared,
-    get_assets: Shared,
     new_response: NewResponse,
     on_headers: OnHeaders,
     on_data: OnData,
@@ -126,7 +125,6 @@ fn resolve(vm: Vm, env: Env) -> Option<(Game, Method)> {
     let target = env.method(activity, NEW_HTTP_REQUEST, NEW_HTTP_REQUEST_SIGNATURE)?;
     let byte_buffer = env.find_class(c"java/nio/ByteBuffer")?;
     let map = env.find_class(c"java/util/HashMap")?;
-    let context = env.find_class(c"android/content/Context")?;
 
     let game = Game {
         vm,
@@ -134,7 +132,6 @@ fn resolve(vm: Vm, env: Env) -> Option<(Game, Method)> {
         allocate_direct: Shared(env.static_method(byte_buffer, c"allocateDirect", c"(I)Ljava/nio/ByteBuffer;")?),
         byte_buffer: env.global(byte_buffer)?,
         map_get: Shared(env.method(map, c"get", c"(Ljava/lang/Object;)Ljava/lang/Object;")?),
-        get_assets: Shared(env.method(context, c"getAssets", c"()Landroid/content/res/AssetManager;")?),
         new_response: unsafe { mem::transmute::<*mut c_void, NewResponse>(game_symbol(c"Java_jp_co_ponos_battlecats_MyActivity_newResponse")?) },
         on_headers: unsafe { mem::transmute::<*mut c_void, OnHeaders>(game_symbol(c"Java_jp_co_ponos_battlecats_MyActivity_onResponseCodeHeaders")?) },
         on_data: unsafe { mem::transmute::<*mut c_void, OnData>(game_symbol(c"Java_jp_co_ponos_battlecats_MyActivity_onResponseData")?) },
@@ -165,7 +162,7 @@ pub(crate) fn request(env: Env, activity: Object, mut args: Args) -> i32 {
         body: env.buffer(body).map(|(start, len)| unsafe { slice::from_raw_parts(start, len) }.to_vec()).unwrap_or_default(),
     };
 
-    attach(env, game, activity);
+    attach(env, activity);
 
     let answer = server::answer(&request);
     let verdict = match &answer {
@@ -206,12 +203,12 @@ pub(crate) fn prime(env: Env, object: Object) {
 
     if activity {
         PRIMED.store(true, Ordering::Release);
-        attach(env, game, object);
+        attach(env, object);
     }
 }
 
-fn attach(env: Env, game: &Game, activity: Object) {
-    bundle::attach(env, activity, game.get_assets.0);
+fn attach(env: Env, activity: Object) {
+    apk::attach(env, activity);
     prefs::attach(env, activity);
     inquiry::attach(env, activity);
     vfs::index();
@@ -298,7 +295,7 @@ fn deliver(game: &Game, env: Env, class: Object, item: Pending) {
                 stream(game, env, class, &item, payload);
             }
             Err(Unavailable::Refused) => {
-                log::info(&format!("offline: payload {name} has no recipe, so the CDN refused it; answering 403"));
+                log::info(&format!("offline: payload {name} is not among the bundled downloads, so the CDN refused it; answering 403"));
                 downloader::expect(REFUSED.len() as u64);
                 respond(game, env, class, &item, 403, ("application/xml", &[]), REFUSED);
             }

@@ -1,6 +1,6 @@
 use std::ops::RangeInclusive;
 
-use super::md5;
+use proxy::md5;
 
 const TRAILER: usize = 32;
 const VERSION: usize = 4;

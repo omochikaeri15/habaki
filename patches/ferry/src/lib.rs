@@ -1,7 +1,5 @@
 #[cfg(any(target_os = "android", test))]
 mod check;
-#[cfg(any(target_os = "android", test))]
-mod md5;
 #[cfg(target_os = "android")]
 mod page;
 #[cfg(target_os = "android")]

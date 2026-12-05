@@ -1,5 +1,10 @@
+pub mod aes;
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(target_os = "android")]
+pub mod apk;
+#[cfg(target_os = "android")]
+pub mod assets;
 #[cfg(any(target_os = "android", test))]
 mod block;
 #[cfg(target_os = "android")]
@@ -12,8 +17,11 @@ pub mod image;
 pub mod imports;
 #[cfg(target_os = "android")]
 pub mod jni;
+#[cfg(any(target_os = "android", test))]
+mod listing;
 #[cfg(target_os = "android")]
 pub mod log;
+pub mod md5;
 mod note;
 #[cfg(target_os = "android")]
 mod notice;
