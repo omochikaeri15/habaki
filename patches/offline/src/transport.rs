@@ -23,6 +23,7 @@ use super::{
     frame,
     gifts,
     inquiry,
+    language,
     network,
     prefs,
     sales,
@@ -101,6 +102,7 @@ pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
     verify::install(build);
     sales::install(build);
     inquiry::install(build);
+    language::install(build);
     account::install(build);
     control::install(build);
     tickets::install(build);

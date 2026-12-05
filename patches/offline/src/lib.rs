@@ -27,6 +27,8 @@ mod gifts;
 #[cfg(target_os = "android")]
 mod inquiry;
 #[cfg(target_os = "android")]
+mod language;
+#[cfg(target_os = "android")]
 mod network;
 #[cfg(target_os = "android")]
 mod overrides;
@@ -63,7 +65,7 @@ mod vfs;
 #[cfg(target_os = "android")]
 mod webview;
 
-use proxy::{Build, Edit, Patch, Permission, Region};
+use proxy::{Build, Edit, Language, Patch, Permission, Region};
 
 #[cfg(target_arch = "aarch64")]
 const BUILDS: &[Build] = &[Build { id: "d0fb41f0a8376c57634dbbff78be8b20b74af34a", region: Region::En, version: "15.7.0" }];
@@ -80,11 +82,13 @@ const BUILDS: &[Build] = &[Build { id: "5dceb1d1188b0bede090e70987aa823161a08844
 const OPTIONS: &str = "GatyaData_Option_SetE.tsv";
 const TEXTS: &str = "localizable.tsv";
 
+pub(crate) const LANGUAGES: &[Language] = &[Language::En];
+
 pub const PATCH: Patch = Patch {
     name: "Offline",
     required: true,
     permissions: &[Permission::Remove("android.permission.INTERNET")],
-    downloads: true,
+    downloads: LANGUAGES,
     edits: &[
         Edit { file: OPTIONS, key: "19", column: 2, value: "255" },
         Edit { file: OPTIONS, key: "22", column: 2, value: "235" },

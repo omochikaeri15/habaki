@@ -17,6 +17,37 @@ impl Region {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Language {
+    En,
+    Ja,
+    Tw,
+    Ko,
+    Fr,
+    It,
+    De,
+    Es,
+    Th,
+}
+
+impl Language {
+    pub const ALL: [Self; 9] = [Self::En, Self::Ja, Self::Tw, Self::Ko, Self::Fr, Self::It, Self::De, Self::Es, Self::Th];
+
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Ja => "ja",
+            Self::Tw => "tw",
+            Self::Ko => "ko",
+            Self::Fr => "fr",
+            Self::It => "it",
+            Self::De => "de",
+            Self::Es => "es",
+            Self::Th => "th",
+        }
+    }
+}
+
 pub struct Build {
     pub id: &'static str,
     pub region: Region,
@@ -75,8 +106,9 @@ pub struct Patch {
     pub name: &'static str,
     pub required: bool,
     pub permissions: &'static [Permission],
-    pub downloads: bool,
+    pub downloads: &'static [Language],
     pub editable: bool,
+    pub cull: bool,
     pub files: &'static [File],
     pub edits: &'static [Edit],
     pub assets: &'static [&'static str],
@@ -89,8 +121,9 @@ impl Patch {
         name: "",
         required: false,
         permissions: &[],
-        downloads: false,
+        downloads: &[],
         editable: false,
+        cull: false,
         files: &[],
         edits: &[],
         assets: &[],

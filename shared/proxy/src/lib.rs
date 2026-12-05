@@ -38,7 +38,7 @@ pub mod varargs;
 #[cfg(target_os = "android")]
 pub use android::{Member, Next, OnLoad, load, original, own_build_id};
 pub use note::{Note, note, note_len, validate};
-pub use patch::{Build, Edit, File, Patch, Permission, Region, Text};
+pub use patch::{Build, Edit, File, Language, Patch, Permission, Region, Text};
 
 #[macro_export]
 macro_rules! patch {

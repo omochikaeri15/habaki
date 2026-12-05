@@ -1,4 +1,4 @@
-use super::Patch;
+use super::{Language, Patch};
 
 const OWNER: &[u8] = b"Habaki\0";
 const KIND: u32 = 1;
@@ -60,11 +60,24 @@ const fn text(out: &mut [u8], mut at: usize, patches: &[&Patch]) -> usize {
     }
 
     if any_downloads(patches) {
-        at = put(out, at, b"bundle downloads\n");
+        at = put(out, at, b"bundle downloads");
+        let mut l = 0;
+        while l < Language::ALL.len() {
+            if any_language(patches, Language::ALL[l]) {
+                at = put(out, at, b" ");
+                at = put(out, at, Language::ALL[l].code().as_bytes());
+            }
+            l += 1;
+        }
+        at = put(out, at, b"\n");
     }
 
     if any_editable(patches) {
         at = put(out, at, b"packs editable\n");
+    }
+
+    if any_cull(patches) {
+        at = put(out, at, b"packs cull\n");
     }
 
     p = 0;
@@ -322,8 +335,24 @@ const fn any_required(patches: &[&Patch]) -> bool {
 const fn any_downloads(patches: &[&Patch]) -> bool {
     let mut p = 0;
     while p < patches.len() {
-        if patches[p].downloads {
+        if !patches[p].downloads.is_empty() {
             return true;
+        }
+        p += 1;
+    }
+
+    false
+}
+
+const fn any_language(patches: &[&Patch], language: Language) -> bool {
+    let mut p = 0;
+    while p < patches.len() {
+        let mut i = 0;
+        while i < patches[p].downloads.len() {
+            if patches[p].downloads[i] as u8 == language as u8 {
+                return true;
+            }
+            i += 1;
         }
         p += 1;
     }
@@ -335,6 +364,18 @@ const fn any_editable(patches: &[&Patch]) -> bool {
     let mut p = 0;
     while p < patches.len() {
         if patches[p].editable {
+            return true;
+        }
+        p += 1;
+    }
+
+    false
+}
+
+const fn any_cull(patches: &[&Patch]) -> bool {
+    let mut p = 0;
+    while p < patches.len() {
+        if patches[p].cull {
             return true;
         }
         p += 1;
@@ -591,7 +632,7 @@ const fn is_version(bytes: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Build, Edit, File, Patch, Permission, Region, Text};
+    use crate::{Build, Edit, File, Language, Patch, Permission, Region, Text};
 
     use super::{Note, note, note_len};
 
@@ -599,8 +640,9 @@ mod tests {
         name: "Offline",
         required: true,
         permissions: &[Permission::Remove("android.permission.INTERNET")],
-        downloads: true,
+        downloads: &[Language::Fr, Language::En],
         editable: true,
+        cull: true,
         files: &[File { name: "key.pem", content: b"hello" }],
         edits: &[Edit { file: "Table.tsv", key: "19", column: 2, value: "255" }, Edit { file: "Text.tsv", key: "line", column: 1, value: "two words, 100%" }],
         assets: &["event.tsv"],
@@ -613,7 +655,7 @@ mod tests {
         const N: usize = note_len(&[&PATCH]);
         let Note(bytes): Note<N> = note(&[&PATCH]);
         // "hello" in base64 is aGVsbG8=, the column is a plain number, spaces, percents and line breaks are percent-escaped, other text stays as it is
-        let text = "format 1\nname Offline\nrequired true\npermission remove android.permission.INTERNET\nbundle downloads\npacks editable\nfile key.pem aGVsbG8=\nedit Table.tsv 19 2 255\nedit Text.tsv line 1 two%20words,%20100%25\nasset event.tsv\nstring popup ※One%20line.%0A※Two.\nbuild 0a1b en 15.7.0\n".as_bytes();
+        let text = "format 1\nname Offline\nrequired true\npermission remove android.permission.INTERNET\nbundle downloads en fr\npacks editable\npacks cull\nfile key.pem aGVsbG8=\nedit Table.tsv 19 2 255\nedit Text.tsv line 1 two%20words,%20100%25\nasset event.tsv\nstring popup ※One%20line.%0A※Two.\nbuild 0a1b en 15.7.0\n".as_bytes();
 
         // Elf_Nhdr, then the owner padded to 8, then the text padded to 4 with NULs
         assert_eq!(bytes[..4], [7, 0, 0, 0]);
@@ -629,6 +671,7 @@ mod tests {
         name: "Second",
         permissions: &[Permission::Remove("android.permission.INTERNET"), Permission::Add("android.permission.VIBRATE")],
         edits: &[Edit { file: "Table.tsv", key: "20", column: 2, value: "1" }],
+        downloads: &[Language::De, Language::En],
         assets: &["event.tsv", "extra.tsv"],
         strings: &[Text { name: "popup", value: "※One line.\n※Two." }],
         builds: &[Build { id: "ffff", region: Region::En, version: "15.7.0" }, Build { id: "0a1b", region: Region::En, version: "15.7.0" }],
@@ -640,8 +683,8 @@ mod tests {
         const PATCHES: &[&Patch] = &[&PATCH, &SECOND];
         const N: usize = note_len(PATCHES);
         let Note(bytes): Note<N> = note(PATCHES);
-        // names joined, shared permission, asset and string written once, edits in pack order, only the build both list
-        let text = "format 1\nname Offline + Second\nrequired true\npermission remove android.permission.INTERNET\npermission add android.permission.VIBRATE\nbundle downloads\npacks editable\nfile key.pem aGVsbG8=\nedit Table.tsv 19 2 255\nedit Text.tsv line 1 two%20words,%20100%25\nedit Table.tsv 20 2 1\nasset event.tsv\nasset extra.tsv\nstring popup ※One%20line.%0A※Two.\nbuild 0a1b en 15.7.0\n".as_bytes();
+        // names joined, shared permission, language, asset and string written once, languages in canonical order, edits in pack order, only the build both list
+        let text = "format 1\nname Offline + Second\nrequired true\npermission remove android.permission.INTERNET\npermission add android.permission.VIBRATE\nbundle downloads en fr de\npacks editable\npacks cull\nfile key.pem aGVsbG8=\nedit Table.tsv 19 2 255\nedit Text.tsv line 1 two%20words,%20100%25\nedit Table.tsv 20 2 1\nasset event.tsv\nasset extra.tsv\nstring popup ※One%20line.%0A※Two.\nbuild 0a1b en 15.7.0\n".as_bytes();
 
         assert_eq!(&bytes[20..20 + text.len()], text);
     }
