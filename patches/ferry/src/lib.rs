@@ -9,6 +9,8 @@ mod picker;
 #[cfg(target_os = "android")]
 mod storage;
 #[cfg(target_os = "android")]
+mod switches;
+#[cfg(target_os = "android")]
 mod table;
 #[cfg(target_os = "android")]
 mod transfer;

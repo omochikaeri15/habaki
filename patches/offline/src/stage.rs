@@ -1,4 +1,5 @@
 use std::{
+    cell::OnceCell,
     fmt::Write as _,
     sync::{Mutex, OnceLock},
 };
@@ -11,6 +12,13 @@ const PAGES: &str = "https://ponosgames.com/information/appli/battlecats/stage/"
 const XP: u32 = 6;
 const WAR_FUNDS: u32 = 207;
 const UNITS: u32 = 1000;
+const CAT_PRINCESS: (u32, u32) = (1002, 27);
+const TRUE_FORMS: u32 = 10_001;
+const ORBS: u32 = 30_000;
+const ORB: &str = "Talent Orb";
+const ORB_LIST: &str = "equipmentlist.json";
+const ORB_GRADES: &str = "equipmentgrade.csv";
+const SLOT: &str = "%@";
 const ENEMY_SHIFT: u32 = 2;
 const UNLISTED_ENEMY: u32 = 21;
 const DROPS_FROM: usize = 5;
@@ -82,8 +90,15 @@ struct Map<'a> {
     names: Vec<String>,
     difficulty: Vec<u32>,
     items: Vec<String>,
+    orbs: OnceCell<Vec<Option<String>>>,
     stages: Vec<Stage>,
     enemies: Vec<Vec<u32>>,
+}
+
+struct Orb {
+    grade: Option<usize>,
+    effect: Option<usize>,
+    target: Option<usize>,
 }
 
 static ITEM_NAMES: Mutex<Vec<(String, Vec<String>)>> = Mutex::new(Vec::new());
@@ -120,7 +135,7 @@ pub(crate) fn page(url: &str) -> Option<Page> {
     let enemies = (0..stages.len()).map(|i| enemies(&format!("stage{}{map:03}_{i:02}.csv", family.stages))).collect();
 
     let what = format!("stage page {letter}{map:03} built with {} stages", stages.len());
-    let content = Map { lang, family, title, names, difficulty, items, stages, enemies };
+    let content = Map { lang, family, title, names, difficulty, items, orbs: OnceCell::new(), stages, enemies };
     Some(page::build(&what, |icons| render(&content, icons)))
 }
 
@@ -149,7 +164,7 @@ fn render(map: &Map, icons: &mut Icons) -> String {
         if let Some(stars) = map.difficulty.get(i) {
             let _ = write!(html, "<tr><th>Difficulty</th><td>★{stars}</td></tr>");
         }
-        let _ = write!(html, "<tr><th>Drop Rewards</th><td>{}</td></tr>", rewards(i, &stage.rewards, lang, &map.items, &radar));
+        let _ = write!(html, "<tr><th>Drop Rewards</th><td>{}</td></tr>", rewards(i, &stage.rewards, map, &radar));
 
         let unknown = icons.img(UNKNOWN, " width=32").unwrap_or_else(|| "<span class=\"nodrop\">?</span>".to_string());
         let faces: Vec<String> = map.enemies.get(i).map(Vec::as_slice).unwrap_or_default().iter().filter_map(|id| icons.img(&format!("enemy_icon_{id:03}.png"), " width=32")).collect();
@@ -206,22 +221,23 @@ fn rewards_of(cells: &[i64]) -> Rewards {
     Rewards::Treasure { rule, drops }
 }
 
-fn rewards(i: usize, rewards: &Rewards, lang: &str, items: &[String], radar: &str) -> String {
+fn rewards(i: usize, rewards: &Rewards, map: &Map, radar: &str) -> String {
     let flags = |once: bool| if once { format!("(Once)<span class=\"nodrop\" id=\"stage{i}_get_item_0\" style=\"display:none;\">Available</span><span class=\"drop\" id=\"stage{i}_get_item_1\" style=\"display:none;\">Acquired!</span>") } else { "(Unlimited)".to_string() };
+    let unit = |drop: &Drop| (UNITS..ORBS).contains(&drop.item);
     match rewards {
         Rewards::Nothing => "Nothing here...".to_string(),
         Rewards::Treasure { rule, drops } if *rule == PICK_ONE_ONCE || *rule == PICK_ONE_AGAIN => {
             let mut out = format!("Receive one of the Item Rewards below :{}<br>", flags(*rule == PICK_ONE_ONCE));
             for drop in drops {
-                let _ = write!(out, "・{}<br>", prize(drop, lang, items));
+                let _ = write!(out, "・{}<br>", prize(drop, map));
             }
             out
         }
         Rewards::Treasure { rule, drops } => {
             let mut out = String::new();
             for (tier, drop) in drops.iter().enumerate() {
-                let once = drop.item >= UNITS || (tier == 0 && ONCE_RULES.contains(rule));
-                let _ = write!(out, "{radar}{} chance to pick up {}{}<br>", likelihood(drop.chance), prize(drop, lang, items), flags(once));
+                let once = unit(drop) || (tier == 0 && ONCE_RULES.contains(rule));
+                let _ = write!(out, "{radar}{} chance to pick up {}{}<br>", likelihood(drop.chance), prize(drop, map), flags(once));
             }
             if drops.len() > 1 && *rule >= 0 {
                 out.push_str("※Only one reward can be received per clear.");
@@ -229,7 +245,7 @@ fn rewards(i: usize, rewards: &Rewards, lang: &str, items: &[String], radar: &st
             out
         }
         Rewards::Timed { drop } if drop.chance == 0 || drop.item == u32::MAX => "Nothing here...".to_string(),
-        Rewards::Timed { drop } => format!("{} chance to pick up {}{}<br>", likelihood(drop.chance), prize(drop, lang, items), flags(drop.item >= UNITS)),
+        Rewards::Timed { drop } => format!("{} chance to pick up {}{}<br>", likelihood(drop.chance), prize(drop, map), flags(unit(drop))),
     }
 }
 
@@ -243,17 +259,73 @@ fn likelihood(chance: u32) -> &'static str {
     }
 }
 
-fn prize(drop: &Drop, lang: &str, items: &[String]) -> String {
-    if drop.item >= UNITS {
-        let unit = DROP_UNITS.get_or_init(load_drop_units).iter().find(|(item, _)| *item == drop.item).map_or(drop.item - UNITS, |(_, unit)| *unit);
-        let name = page::localized(lang, |lang| format!("Unit_Explanation{}_{lang}.csv", unit + 1)).and_then(|text| text.lines().next().and_then(|line| line.split('|').next()).map(|name| name.trim().to_string())).filter(|name| !name.is_empty()).unwrap_or_else(|| format!("Cat {unit}"));
-        return escape(&name);
+fn prize(drop: &Drop, map: &Map) -> String {
+    let lang = map.lang;
+    if drop.item >= ORBS {
+        let name = map.orbs.get_or_init(|| orb_names(lang)).get((drop.item - ORBS) as usize).and_then(Option::as_deref).unwrap_or(ORB);
+        return if drop.amount > 0 { format!("{}×{}", escape(name), drop.amount) } else { escape(name) };
     }
-    let name = items.get(drop.item as usize).filter(|name| !name.is_empty()).cloned().unwrap_or_else(|| if drop.item == XP { "XP".to_string() } else { format!("Item {}", drop.item) });
+    if drop.item >= TRUE_FORMS {
+        return escape(&format!("{}'s True Form", unit_name(drop.item - TRUE_FORMS, lang)));
+    }
+    if drop.item >= UNITS {
+        let unit = if drop.item == CAT_PRINCESS.0 { CAT_PRINCESS.1 } else { DROP_UNITS.get_or_init(load_drop_units).iter().find(|(item, _)| *item == drop.item).map_or(drop.item - UNITS, |(_, unit)| *unit) };
+        return escape(&unit_name(unit, lang));
+    }
+    let name = map.items.get(drop.item as usize).filter(|name| !name.is_empty()).cloned().unwrap_or_else(|| if drop.item == XP { "XP".to_string() } else { format!("Item {}", drop.item) });
     if drop.item == XP || drop.item == WAR_FUNDS {
         return format!("{}＋{}", escape(&name), grouped(drop.amount));
     }
     format!("{}×{}", escape(&name), drop.amount)
+}
+
+fn unit_name(unit: u32, lang: &str) -> String {
+    page::localized(lang, |lang| format!("Unit_Explanation{}_{lang}.csv", unit + 1)).and_then(|text| text.lines().next().and_then(|line| line.split('|').next()).map(|name| name.trim().to_string())).filter(|name| !name.is_empty()).unwrap_or_else(|| format!("Cat {unit}"))
+}
+
+fn orb_names(lang: &str) -> Vec<Option<String>> {
+    let effects = page::localized(lang, |lang| format!("equipment_explonation_{lang}.tsv")).map(|text| column(&text, '\t', 0));
+    let targets = page::localized(lang, |lang| format!("attribute_explonation_{lang}.tsv")).map(|text| column(&text, '\t', 0));
+    let grades = page::text(ORB_GRADES).map(|text| column(&text, ',', 3));
+    let Some((((list, effects), targets), grades)) = page::text(ORB_LIST).zip(effects).zip(targets).zip(grades) else {
+        log::warn(&format!("offline: {ORB_LIST}, {ORB_GRADES} or the orb texts could not be read from the game; talent orbs are shown as {ORB}"));
+        return Vec::new();
+    };
+
+    orbs(&list)
+        .iter()
+        .map(|orb| {
+            let template = effects.get(orb.effect?).filter(|template| !template.is_empty())?;
+            let grade = orb.grade.and_then(|grade| grades.get(grade)).filter(|grade| !grade.is_empty());
+            let target = orb.target.and_then(|target| targets.get(target)).filter(|target| !target.is_empty());
+            let mut name = String::new();
+            let mut rest = template.as_str();
+            for part in [grade, target] {
+                let Some((head, tail)) = rest.split_once(SLOT) else {
+                    break;
+                };
+                name.push_str(head);
+                name.push_str(part?);
+                rest = tail;
+            }
+            name.push_str(rest);
+            Some(name)
+        })
+        .collect()
+}
+
+fn column(text: &str, separator: char, index: usize) -> Vec<String> {
+    text.lines().filter(|line| !line.trim_start().starts_with("//")).map(|line| line.split(separator).nth(index).unwrap_or("").trim().to_string()).collect()
+}
+
+fn orbs(list: &str) -> Vec<Orb> {
+    let field = |body: &str, key: &str| -> Option<usize> {
+        body.split_once(&format!("\"{key}\""))?.1.trim_start().strip_prefix(':')?.trim_start().split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+    };
+    let Some((_, entries)) = list.split_once("\"ID\"") else {
+        return Vec::new();
+    };
+    entries.split('{').skip(1).map(|body| body.split('}').next().unwrap_or("")).map(|body| Orb { grade: field(body, "gradeID"), effect: field(body, "content"), target: field(body, "attribute") }).collect()
 }
 
 fn grouped(amount: u32) -> String {

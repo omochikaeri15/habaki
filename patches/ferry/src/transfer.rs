@@ -11,7 +11,7 @@ use std::{
 use proxy::{
     Build, dispatch, image,
     jni::{CALL_VOID_METHOD_V, Env, Method, Object, Shared, Vm},
-    log, original, save,
+    log, original, packs, save,
     varargs::{Arg, Args, Raw},
 };
 
@@ -20,6 +20,7 @@ use super::{
     page::{self, Pictures},
     picker::{self, Picked, Picker},
     storage::{self, FILE_UNREADABLE, NOT_A_SAVE, Storage},
+    switches,
     table::{self, Addresses, Close},
 };
 
@@ -154,6 +155,8 @@ pub(crate) fn install(build: &Build, vm: *mut c_void) -> bool {
         log::error("ferry: the data transfer button's network check could not be answered");
         return false;
     }
+
+    packs::install(build);
 
     log::info("ferry: the data transfer button opens the save page");
     true
@@ -461,6 +464,11 @@ fn tell(env: Env, java: &Java, activity: Object, script: &str, text: &str) {
 fn replace(env: Env, java: &Java, activity: Object, mut args: Args) -> bool {
     let (handle, url) = unsafe { (args.int(), args.object()) };
     if !env.read_string(url).is_some_and(|url| url.starts_with(TRANSFER)) {
+        return false;
+    }
+
+    if !switches::page() {
+        log::info("ferry: the save page is off in transfer.tsv; the game's own data transfer page loads");
         return false;
     }
 
