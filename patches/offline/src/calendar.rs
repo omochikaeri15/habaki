@@ -1,6 +1,6 @@
 use std::{mem, ptr};
 
-use libc::{localtime_r, time, time_t, tm};
+use libc::{localtime_r, mktime, time, time_t, tm};
 
 pub(crate) const EPOCH: i64 = days_from_civil(2026, 1, 1);
 pub(crate) const SWITCH: u32 = 1100;
@@ -17,17 +17,33 @@ pub(crate) fn now() -> Now {
 
 pub(crate) fn clock() -> (i64, Now) {
     let seconds: time_t = unsafe { time(ptr::null_mut()) };
-    let mut local: tm = unsafe { mem::zeroed() };
-
-    if unsafe { localtime_r(&raw const seconds, &raw mut local) }.is_null() {
-        return (seconds as i64, Now { day: (seconds as i64).div_euclid(86_400), hhmm: 0 });
-    }
-
-    let now = Now {
+    let now = local(seconds).map_or(Now { day: (seconds as i64).div_euclid(86_400), hhmm: 0 }, |local| Now {
         day: days_from_civil(i64::from(local.tm_year) + 1900, (local.tm_mon + 1) as u32, local.tm_mday as u32),
         hhmm: (local.tm_hour * 100 + local.tm_min) as u32,
-    };
+    });
+
     (seconds as i64, now)
+}
+
+pub(crate) fn last_switch() -> i64 {
+    let seconds: time_t = unsafe { time(ptr::null_mut()) };
+    let midnight = (seconds as i64).div_euclid(86_400) * 86_400;
+
+    local(seconds).map_or(midnight, |mut local| {
+        let switch = if (local.tm_hour * 100 + local.tm_min) as u32 >= SWITCH { SWITCH } else { 0 };
+        local.tm_hour = (switch / 100) as i32;
+        local.tm_min = (switch % 100) as i32;
+        local.tm_sec = 0;
+        local.tm_isdst = -1;
+        let at: time_t = unsafe { mktime(&raw mut local) };
+        if at == -1 { midnight } else { at as i64 }
+    })
+}
+
+fn local(seconds: time_t) -> Option<tm> {
+    let mut local: tm = unsafe { mem::zeroed() };
+
+    (!unsafe { localtime_r(&raw const seconds, &raw mut local) }.is_null()).then_some(local)
 }
 
 pub(crate) const fn game_day(now: Now) -> i64 {

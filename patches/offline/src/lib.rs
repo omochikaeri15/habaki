@@ -15,6 +15,8 @@ mod catalog;
 #[cfg(target_os = "android")]
 mod club;
 #[cfg(target_os = "android")]
+mod control;
+#[cfg(target_os = "android")]
 mod downloader;
 #[cfg(target_os = "android")]
 mod frame;
@@ -24,6 +26,8 @@ mod gacha;
 mod gifts;
 #[cfg(target_os = "android")]
 mod inquiry;
+#[cfg(target_os = "android")]
+mod network;
 #[cfg(target_os = "android")]
 mod overrides;
 #[cfg(target_os = "android")]

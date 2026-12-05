@@ -18,10 +18,12 @@ use super::{
     bundle::{self, Payload, Unavailable},
     calls,
     club,
+    control,
     downloader,
     frame,
     gifts,
     inquiry,
+    network,
     prefs,
     sales,
     screen,
@@ -91,6 +93,7 @@ pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
     };
 
     ads::resolve(env, game.activity.0);
+    network::resolve(env, game.activity.0);
     webview::resolve(env, game.activity.0);
     club::install(build);
     screen::install(build);
@@ -100,6 +103,7 @@ pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
     sales::install(build);
     inquiry::install(build);
     account::install(build);
+    control::install(build);
     tickets::install(build);
     vfs::install();
     frame::install(build, raw_vm);
@@ -243,6 +247,7 @@ fn before_frame(env: Env, class: Object) {
 
 fn after_frame(_: Env, _: Object) {
     if GAME.get().is_some() {
+        control::settle();
         account::settle();
         save::flush();
     }

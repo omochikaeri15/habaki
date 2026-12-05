@@ -28,7 +28,7 @@ pub mod slots;
 pub mod varargs;
 
 #[cfg(target_os = "android")]
-pub use android::{Member, Next, OnLoad, load, original};
+pub use android::{Member, Next, OnLoad, load, original, own_build_id};
 pub use note::{Note, note, note_len, validate};
 pub use patch::{Build, Edit, File, Patch, Permission, Region, Text};
 

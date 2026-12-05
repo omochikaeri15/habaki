@@ -132,6 +132,10 @@ pub fn original(symbol: &CStr) -> Option<NonNull<c_void>> {
     NonNull::new(unsafe { dlsym(handle, symbol.as_ptr()) })
 }
 
+pub fn own_build_id() -> Option<Vec<u8>> {
+    build_id(own_build_id as fn() -> Option<Vec<u8>> as usize)
+}
+
 fn last_error() -> String {
     let text = unsafe { dlerror() };
 

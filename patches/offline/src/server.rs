@@ -1,4 +1,9 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    sync::OnceLock,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use proxy::log;
 
 use super::{
     boost::{self, Boost},
@@ -25,6 +30,9 @@ const NO_UPLOAD: &str = r#"{"url":"https://nyanko-save.ponosgames.com/habaki/upl
 const NO_NOTICES: &str = r#"{"notice":{"update":"2020-01-01 00:00:00","data":[]}}"#;
 const PRESENTS: &str = "v3/presents/";
 const RECEPTION: &str = "/reception";
+const SPREAD: u64 = 365 * 86_400;
+
+static FINGERPRINT: OnceLock<u64> = OnceLock::new();
 
 pub(crate) struct Request {
     pub(crate) method: String,
@@ -134,7 +142,7 @@ fn events(path: &str) -> Answer {
             let boosts = Boosts { ticket: boost::on(Boost::Ticket), club: boost::on(Boost::Club) };
             Answer::Reply { code: 200, kind: TSV, headers: Vec::new(), body: schedule::items(calendar::now(), &overrides::load(), boosts).into_bytes() }
         }
-        "control.json" => json(200, &format!(r#"{{"timestamp":{}}}"#, now())),
+        "control.json" => json(200, &format!(r#"{{"timestamp":{}}}"#, generation())),
         "event.json" => json(200, NO_NOTICES),
         _ if file.starts_with("adcontrol") => json(200, r#"{"ad_control":[]}"#),
         _ => Answer::Fail,
@@ -162,6 +170,23 @@ fn json(code: i32, body: &str) -> Answer {
 
 fn parameter<'a>(query: &'a str, key: &str) -> Option<&'a str> {
     query.split('&').find_map(|pair| pair.split_once('=').filter(|(name, _)| *name == key).map(|(_, value)| value))
+}
+
+pub(crate) fn generation() -> i64 {
+    let offset = *FINGERPRINT.get_or_init(fingerprint) % SPREAD;
+
+    calendar::last_switch() - 1 - offset as i64
+}
+
+fn fingerprint() -> u64 {
+    let identity = proxy::own_build_id().unwrap_or_else(|| {
+        log::warn("offline: the patch library's build ID could not be read; a new build refreshes the events only at the next switch");
+        Vec::new()
+    });
+    let fingerprint = overrides::fingerprint(&identity);
+
+    log::info(&format!("offline: event data fingerprint {fingerprint:016x}"));
+    fingerprint
 }
 
 fn now() -> u64 {

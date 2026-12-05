@@ -5,7 +5,7 @@ use std::{
 
 use proxy::log;
 
-use super::page::{self, escape, picture};
+use super::page::{self, Icons, Page, Picture, escape};
 
 const PAGES: &str = "https://ponosgames.com/information/appli/battlecats/stage/";
 const XP: u32 = 6;
@@ -75,10 +75,21 @@ struct Stage {
     rewards: Rewards,
 }
 
+struct Map<'a> {
+    lang: &'a str,
+    family: &'static Family,
+    title: String,
+    names: Vec<String>,
+    difficulty: Vec<u32>,
+    items: Vec<String>,
+    stages: Vec<Stage>,
+    enemies: Vec<Vec<u32>>,
+}
+
 static ITEM_NAMES: Mutex<Vec<(String, Vec<String>)>> = Mutex::new(Vec::new());
 static DROP_UNITS: OnceLock<Vec<(u32, u32)>> = OnceLock::new();
 
-pub(crate) fn page(url: &str) -> Option<String> {
+pub(crate) fn page(url: &str) -> Option<Page> {
     let rest = url.strip_prefix(PAGES)?;
     let (path, _) = rest.split_once('?').unwrap_or((rest, ""));
     let mut parts = path.split('/');
@@ -102,42 +113,53 @@ pub(crate) fn page(url: &str) -> Option<String> {
     let difficulty: Vec<u32> = page::text("difficulty_level.tsv")
         .and_then(|text| text.lines().find(|line| line.split('\t').next().is_some_and(|id| id.trim() == global.to_string())).map(|line| line.split('\t').skip(1).filter_map(|cell| cell.trim().split('.').next().and_then(|whole| whole.parse().ok())).collect()))
         .unwrap_or_default();
-    let item_names = item_names(lang);
-    let sheet = [lang, "en"].iter().find_map(|lang| picture(&format!("{SHEET}_{lang}.png"))).map(|data| format!(".sheet{{background-image:url({data})}}")).unwrap_or_default();
-    let radar = picture(RADAR).map(|data| format!("<span class=\"chest\"><img src=\"{data}\" alt=\"\"></span>")).unwrap_or_else(|| "<span class=\"nodrop\">▣</span>".to_string());
-    let medal = if sheet.is_empty() { String::new() } else { format!("<span class=\"sheet\" style=\"{MEDAL}\"></span>") };
-    let badge = if sheet.is_empty() { "<span class=\"nocont\">No Continues!</span>".to_string() } else { format!("<span class=\"sheet\" style=\"{BADGE}\"></span>") };
+    let items = item_names(lang);
     if title.starts_with(letter) && title.len() == letter.len() + 3 {
         log::warn(&format!("offline: no map name for {global} in Map_Name_{lang}.csv; the page is titled {title}"));
     }
+    let enemies = (0..stages.len()).map(|i| enemies(&format!("stage{}{map:03}_{i:02}.csv", family.stages))).collect();
+
+    let what = format!("stage page {letter}{map:03} built with {} stages", stages.len());
+    let content = Map { lang, family, title, names, difficulty, items, stages, enemies };
+    Some(page::build(&what, |icons| render(&content, icons)))
+}
+
+fn render(map: &Map, icons: &mut Icons) -> String {
+    let lang = map.lang;
+    let sheet = [lang, "en"].iter().find_map(|lang| icons.picture(&format!("{SHEET}_{lang}.png")));
+    let (backdrop, tag) = match &sheet {
+        Some(Picture::Inline(data)) => (format!(".sheet{{background-image:url({data})}}"), String::new()),
+        Some(Picture::Deferred(key)) => (String::new(), format!(" data-icon=\"{key}\"")),
+        None => (String::new(), String::new()),
+    };
+    let radar = icons.img(RADAR, " alt=\"\"").map_or_else(|| "<span class=\"nodrop\">▣</span>".to_string(), |img| format!("<span class=\"chest\">{img}</span>"));
+    let medal = if sheet.is_none() { String::new() } else { format!("<span class=\"sheet\"{tag} style=\"{MEDAL}\"></span>") };
+    let badge = if sheet.is_none() { "<span class=\"nocont\">No Continues!</span>".to_string() } else { format!("<span class=\"sheet\"{tag} style=\"{BADGE}\"></span>") };
 
     let mut html = String::new();
-    let _ = write!(html, "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0\"><style>{STYLE}{sheet}</style><script>{SCRIPT}</script></head><body><article>");
-    let _ = write!(html, "<h2>{}<span id=\"level_star\"></span><span id=\"clear_flag\" style=\"display:none;\"><span class=\"clear\">CLEAR</span></span></h2><p class=\"all\">Total Stages: {}</p>", escape(&title), stages.len());
+    let _ = write!(html, "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0\"><style>{STYLE}{backdrop}{}</style><script>{SCRIPT}{}</script></head><body><article>", icons.style(), icons.script());
+    let _ = write!(html, "<h2>{}<span id=\"level_star\"></span><span id=\"clear_flag\" style=\"display:none;\"><span class=\"clear\">CLEAR</span></span></h2><p class=\"all\">Total Stages: {}</p>", escape(&map.title), map.stages.len());
 
-    for (i, stage) in stages.iter().enumerate() {
-        let name = names.get(i).map_or_else(|| format!("Stage {}", i + 1), |name| escape(name));
+    for (i, stage) in map.stages.iter().enumerate() {
+        let name = map.names.get(i).map_or_else(|| format!("Stage {}", i + 1), |name| escape(name));
         let timed = matches!(stage.rewards, Rewards::Timed { .. });
         let reward = if timed { format!("<p class=\"reward\">{medal}</p>") } else { String::new() };
         let _ = write!(html, "<div id=\"stage{i}_block\" class=\"block\" style=\"display:none;\">{reward}<div><p class=\"name\"><span class=\"stage\">{name}</span><span id=\"stage{i}_no_continue\" style=\"display:none;\">{badge}</span></p></div>");
-        let _ = write!(html, "<table class=\"table_style\"><tr><th>{}</th><td>{}</td></tr>", family.cost, stage.cost);
-        if let Some(stars) = difficulty.get(i) {
+        let _ = write!(html, "<table class=\"table_style\"><tr><th>{}</th><td>{}</td></tr>", map.family.cost, stage.cost);
+        if let Some(stars) = map.difficulty.get(i) {
             let _ = write!(html, "<tr><th>Difficulty</th><td>★{stars}</td></tr>");
         }
-        let _ = write!(html, "<tr><th>Drop Rewards</th><td>{}</td></tr>", rewards(i, &stage.rewards, lang, &item_names, &radar));
+        let _ = write!(html, "<tr><th>Drop Rewards</th><td>{}</td></tr>", rewards(i, &stage.rewards, lang, &map.items, &radar));
 
-        let enemies = enemies(&format!("stage{}{map:03}_{i:02}.csv", family.stages));
-        let unknown = picture(UNKNOWN).map_or_else(|| "<span class=\"nodrop\">?</span>".to_string(), |data| format!("<img src=\"{data}\" width=32>"));
-        let icons: Vec<String> = enemies.iter().filter_map(|id| picture(&format!("enemy_icon_{id:03}.png"))).map(|data| format!("<img src=\"{data}\" width=32>")).collect();
-        let hidden: String = icons.iter().map(|_| unknown.as_str()).collect();
-        let known: String = icons.concat();
+        let unknown = icons.img(UNKNOWN, " width=32").unwrap_or_else(|| "<span class=\"nodrop\">?</span>".to_string());
+        let faces: Vec<String> = map.enemies.get(i).map(Vec::as_slice).unwrap_or_default().iter().filter_map(|id| icons.img(&format!("enemy_icon_{id:03}.png"), " width=32")).collect();
+        let hidden: String = faces.iter().map(|_| unknown.as_str()).collect();
+        let known: String = faces.concat();
         let _ = write!(html, "<tr id='stage{i}_enemy_list' style='display: none;'><th>Enemies Appearing</th><td><div id='stage{i}_enemy_list_1' style='display: none;'>{known}</div><div id='stage{i}_enemy_list_0' style='display: none;'>{hidden}</div></td></tr></table></div>");
     }
 
     let _ = write!(html, "<div class=\"desc\"><ul><li>※If the {radar} mark appears next to a stage's listed reward, a Treasure Radar may be used for a 100% chance to receive it upon Stage Clear.</li><li>※If the {medal} mark indicates that Timed Score rewards are available.</li><li>※The likeliness of receiving a given reward increases as follows: Extremely small &lt; Rare &lt; Unlikely &lt; Likely &lt; Guaranteed.</li><li>※Drop reward info shown is for Level 1 stages.</li></ul></div></article></body></html>");
-
-    log::info(&format!("offline: stage page {letter}{map:03} built with {} stages, {} bytes", stages.len(), html.len()));
-    Some(page::document(&html))
+    html
 }
 
 fn load_stages(file: &str) -> Option<Vec<Stage>> {

@@ -10,7 +10,7 @@ use std::{
 
 use proxy::{dispatch, jni::{Env, Method, Object, Shared, Value}, log, varargs::Args};
 
-use super::{club, gacha, stage};
+use super::{club, gacha, page::Page, stage};
 
 const PAGES: &[(&str, &str)] = &[
     ("/license_agree.html", "ponos-api://function?agree=1"),
@@ -67,6 +67,7 @@ struct Java {
     new_alert: Shared,
     show_alert: Shared,
     can_go_back: Shared,
+    eval: Shared,
     with_view: Vec<Shared>,
     with_alert: Vec<Shared>,
     truths: Vec<Shared>,
@@ -83,6 +84,18 @@ struct Replay {
     tail: Option<i32>,
 }
 
+struct Pictures {
+    batches: Vec<String>,
+    next: usize,
+    ready: bool,
+}
+
+impl Pictures {
+    fn waiting(&self) -> bool {
+        self.ready && self.next < self.batches.len()
+    }
+}
+
 struct View {
     url: Option<String>,
     buttons: Vec<i32>,
@@ -91,6 +104,7 @@ struct View {
     made: [i32; MADE],
     real: Option<i32>,
     pending: Vec<Replay>,
+    pictures: Option<Pictures>,
 }
 
 struct Button {
@@ -114,10 +128,11 @@ struct State {
     queue: VecDeque<Action>,
     fakes: HashMap<i32, i32>,
     latest: Option<i32>,
+    activity: Option<Shared>,
 }
 
 static JAVA: OnceLock<Java> = OnceLock::new();
-static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State { next_view: FIRST_VIEW, next_alert: FIRST_ALERT, views: HashMap::new(), buttons: HashMap::new(), alerts: HashSet::new(), queue: VecDeque::new(), fakes: HashMap::new(), latest: None }));
+static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State { next_view: FIRST_VIEW, next_alert: FIRST_ALERT, views: HashMap::new(), buttons: HashMap::new(), alerts: HashSet::new(), queue: VecDeque::new(), fakes: HashMap::new(), latest: None, activity: None }));
 static CLUB_FLIP: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn resolve(env: Env, activity: Object) {
@@ -134,6 +149,10 @@ pub(crate) fn resolve(env: Env, activity: Object) {
     if !dispatch::translate(fake_of) {
         log::warn("offline: shown pages cannot be told apart from the game's views; their links and buttons go astray");
     }
+
+    if !dispatch::finished(loaded) {
+        log::warn("offline: finished pages are not reported; local pages too large to show whole stay without their pictures");
+    }
 }
 
 fn find(env: Env, activity: Object) -> Option<Java> {
@@ -149,6 +168,7 @@ fn find(env: Env, activity: Object) -> Option<Java> {
         new_alert: method(c"newAlert", c"(Ljava/lang/String;[Ljava/lang/String;)I")?,
         show_alert: method(c"showAlert", c"(I)V")?,
         can_go_back: method(c"webViewCanGoBack", c"(I)Z")?,
+        eval: method(c"evalWebView", c"(ILjava/lang/String;)V")?,
         with_view: WITH_VIEW.iter().map(|(name, signature, _)| method(name, signature)).collect::<Option<Vec<Shared>>>()?,
         with_alert: all(&[(c"addActionAlert", c"(ILjava/lang/String;)V"), (c"hideAlert", c"(I)V"), (c"deleteAlert", c"(I)V")])?,
         truths: all(&[(c"isViewVisible", c"(I)Z"), (c"isViewEnabled", c"(I)Z")])?,
@@ -205,6 +225,9 @@ impl State {
         }
         self.buttons.remove(&handle);
         if let Some(view) = self.views.remove(&handle) {
+            if let Some(pictures) = view.pictures.filter(|pictures| pictures.next < pictures.batches.len()) {
+                log::info(&format!("offline: WebView {handle} is gone with {} of {} picture batches unsent", pictures.batches.len() - pictures.next, pictures.batches.len()));
+            }
             for button in view.buttons {
                 if let Some(real) = self.buttons.get(&button).and_then(|button| button.real) {
                     self.fakes.remove(&real);
@@ -237,7 +260,7 @@ pub(crate) fn int_call(env: Env, activity: Object, method: Method, mut args: Arg
         return with_state("making a view", |state| {
             let handle = state.next_view;
             state.next_view += 1;
-            state.views.insert(handle, View { url: None, buttons: Vec::new(), answered: false, stubborn: false, made, real: None, pending: Vec::new() });
+            state.views.insert(handle, View { url: None, buttons: Vec::new(), answered: false, stubborn: false, made, real: None, pending: Vec::new(), pictures: None });
             state.latest = Some(handle);
             log::info(&format!("offline: WebView {handle} is kept off the screen"));
             handle
@@ -349,12 +372,12 @@ pub(crate) fn void_call(env: Env, activity: Object, method: Method, mut args: Ar
             return false;
         };
         if shown(&text) {
-            return show(env, activity, java, method, Load { handle, url, cookies, text });
+            return show(env, activity, java, method, Load { handle, url, cookies, text, batches: Vec::new() });
         }
-        if let Some(local) = gacha::page(&text).or_else(|| stage::page(&text)) {
+        if let Some(Page { url: local, batches }) = gacha::page(&text).or_else(|| stage::page(&text)) {
             let url = env.string(&local);
             if !url.is_null() {
-                return show(env, activity, java, java.set_url.0, Load { handle, url, cookies: None, text: local });
+                return show(env, activity, java, java.set_url.0, Load { handle, url, cookies: None, text: local, batches });
             }
         }
         return with_state("loading a page", |state| open(state, handle, text)).unwrap_or(false);
@@ -436,10 +459,11 @@ struct Load {
     url: Object,
     cookies: Option<Object>,
     text: String,
+    batches: Vec<String>,
 }
 
 fn show(env: Env, activity: Object, java: &Java, method: Method, load: Load) -> bool {
-    let Load { handle, url, cookies, text } = load;
+    let Load { handle, url, cookies, text, batches } = load;
     let Some((made, real)) = with_state("showing a page", |state| state.views.get(&handle).map(|view| (view.made, view.real))).flatten() else {
         return false;
     };
@@ -472,6 +496,13 @@ fn show(env: Env, activity: Object, java: &Java, method: Method, load: Load) -> 
         }
     };
 
+    let deferred = !batches.is_empty() && keep(env, activity);
+    with_state("noting a page's pictures", |state| {
+        if let Some(view) = state.views.get_mut(&handle) {
+            view.pictures = deferred.then_some(Pictures { batches, next: 0, ready: false });
+        }
+    });
+
     let mut values = vec![Value { int: real }, Value { object: url }];
     if let Some(cookies) = cookies {
         values.push(Value { object: cookies });
@@ -485,6 +516,68 @@ fn show(env: Env, activity: Object, java: &Java, method: Method, load: Load) -> 
     let shown_as = text.split_once(",").filter(|(head, _)| head.starts_with("data:")).map_or(text.as_str(), |(head, _)| head);
     log::info(&format!("offline: page {shown_as} is shown in a real view ({real}) for WebView {handle}"));
     true
+}
+
+fn keep(env: Env, activity: Object) -> bool {
+    let known = with_state("checking the kept activity", |state| state.activity).flatten();
+    if known.is_some_and(|known| env.same(known.0, activity)) {
+        return true;
+    }
+
+    let Some(global) = env.global(activity) else {
+        log::warn("offline: the activity could not be kept; the page shows without its pictures");
+        return false;
+    };
+
+    let old = with_state("keeping the activity", |state| state.activity.replace(global)).flatten();
+    if let Some(old) = old {
+        env.delete_global(old.0);
+    }
+    true
+}
+
+fn loaded(_: Env, handle: i32) {
+    with_state("noting a finished page", |state| {
+        if let Some(pictures) = state.views.get_mut(&handle).and_then(|view| view.pictures.as_mut()) {
+            pictures.ready = true;
+            pictures.next = 0;
+        }
+    });
+}
+
+fn send(env: Env, java: &Java) {
+    let waiting = with_state("looking for picture batches", |state| state.activity.is_some() && state.views.values().any(|view| view.pictures.as_ref().is_some_and(Pictures::waiting))).unwrap_or(false);
+    if !waiting {
+        return;
+    }
+
+    if !env.push_frame(FRAME) {
+        log::error("offline: no room for local references sending a page its pictures");
+        return;
+    }
+
+    let batch = with_state("taking a picture batch", |state| {
+        let activity = state.activity?;
+        state.views.iter_mut().find_map(|(&handle, view)| {
+            let real = view.real?;
+            let pictures = view.pictures.as_mut().filter(|pictures| pictures.waiting())?;
+            let script = env.string(pictures.batches.get(pictures.next)?);
+            pictures.next += 1;
+            let done = (pictures.next == pictures.batches.len()).then_some(pictures.next);
+            Some((activity, handle, real, script, done))
+        })
+    })
+    .flatten();
+
+    if let Some((activity, handle, real, script, done)) = batch {
+        if script.is_null() || !env.call_void(activity.0, java.eval.0, &[Value { int: real }, Value { object: script }]) {
+            log::warn(&format!("offline: a picture batch could not be sent to WebView {handle}"));
+        } else if let Some(count) = done {
+            log::info(&format!("offline: all {count} picture batches sent to WebView {handle}"));
+        }
+    }
+
+    env.pop_frame();
 }
 
 fn open(state: &mut State, handle: i32, url: String) -> bool {
@@ -564,6 +657,8 @@ pub(crate) fn drain(env: Env, class: Object) {
         unsafe { (java.on_button)(env.raw(), class, button) };
         env.pop_frame();
     }
+
+    send(env, java);
 }
 
 fn replay(env: Env, activity: Object, java: &Java, handle: i32, real: i32) {

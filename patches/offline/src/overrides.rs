@@ -11,6 +11,7 @@ const DAY: i64 = 1440;
 const MIDNIGHT: u32 = 2400;
 const BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const PRIME: u64 = 0x0100_0000_01b3;
+const FEEDS: [&str; 6] = ["banner.tsv", "event.tsv", "mission.tsv", "bonus.tsv", "login.tsv", "boost.tsv"];
 
 #[derive(Clone, Copy)]
 pub(crate) enum When {
@@ -96,6 +97,15 @@ pub(crate) fn gifts() -> Option<Vec<Entry>> {
 
 pub(crate) fn hash(state: u64, bytes: &[u8]) -> u64 {
     bytes.iter().fold(state, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(PRIME))
+}
+
+pub(crate) fn fingerprint(identity: &[u8]) -> u64 {
+    let start = hash(hash(BASIS, &(identity.len() as u64).to_le_bytes()), identity);
+
+    FEEDS.iter().fold(start, |state, name| {
+        let named = hash(state, name.as_bytes());
+        packs::read(name).map_or_else(|| hash(named, &[0]), |bytes| hash(hash(hash(named, &[1]), &(bytes.len() as u64).to_le_bytes()), &bytes))
+    })
 }
 
 fn read(name: &str, content: fn(&[&str]) -> Option<Content>) -> Option<Vec<Entry>> {

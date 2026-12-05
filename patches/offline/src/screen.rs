@@ -24,7 +24,7 @@ pub(crate) struct Layout {
     fade: usize,
     options: usize,
     gacha_state: usize,
-    gacha_kind: usize,
+    loaded: usize,
     pub(crate) special: usize,
     pub(crate) ads: usize,
     pub(crate) club: usize,
@@ -39,9 +39,9 @@ struct Addresses {
     layout: Layout,
 }
 
-const LP64: Layout = Layout { page: 0x3108, busy: 0x310c, requested: 0x3110, state: 0x39_6e74, dim: 0x39_6e78, fade: 0x39_6e7c, options: 0x22d0, gacha_state: 0x33_6044, gacha_kind: 0x33_604c, special: 0x39_7594, ads: 0x21b8, club: 0x1f90, dialogs: 0x2e10, items: 0x39_22a0, banner_on: 0x6c };
-const ARMV7: Layout = Layout { page: 0x2058, busy: 0x205c, requested: 0x2060, state: 0x32_92fc, dim: 0x32_9300, fade: 0x32_9304, options: 0x16cc, gacha_state: 0x2c_8b0c, gacha_kind: 0x2c_8b14, special: 0x32_994c, ads: 0x1640, club: 0x14a0, dialogs: 0x1ea0, items: 0x32_4728, banner_on: 0x48 };
-const X86: Layout = Layout { page: 0x2000, busy: 0x2004, requested: 0x2008, state: 0x32_9288, dim: 0x32_928c, fade: 0x32_9290, options: 0x167c, gacha_state: 0x2c_8a9c, gacha_kind: 0x2c_8aa4, special: 0x32_98d8, ads: 0x15f0, club: 0x1454, dialogs: 0x1e50, items: 0x32_46b4, banner_on: 0x48 };
+const LP64: Layout = Layout { page: 0x3108, busy: 0x310c, requested: 0x3110, state: 0x39_6e74, dim: 0x39_6e78, fade: 0x39_6e7c, options: 0x22d0, gacha_state: 0x33_6044, loaded: 0x3c_3ee1, special: 0x39_7594, ads: 0x21b8, club: 0x1f90, dialogs: 0x2e10, items: 0x39_22a0, banner_on: 0x6c };
+const ARMV7: Layout = Layout { page: 0x2058, busy: 0x205c, requested: 0x2060, state: 0x32_92fc, dim: 0x32_9300, fade: 0x32_9304, options: 0x16cc, gacha_state: 0x2c_8b0c, loaded: 0x35_4c4d, special: 0x32_994c, ads: 0x1640, club: 0x14a0, dialogs: 0x1ea0, items: 0x32_4728, banner_on: 0x48 };
+const X86: Layout = Layout { page: 0x2000, busy: 0x2004, requested: 0x2008, state: 0x32_9288, dim: 0x32_928c, fade: 0x32_9290, options: 0x167c, gacha_state: 0x2c_8a9c, loaded: 0x35_4bcd, special: 0x32_98d8, ads: 0x15f0, club: 0x1454, dialogs: 0x1e50, items: 0x32_46b4, banner_on: 0x48 };
 
 const TABLE: &[Addresses] = &[
     Addresses { build: "11b681f0f4ade956a112e09769917aed4d6c2b0e", app: 0xc4_1340, layout: LP64 },
@@ -125,7 +125,7 @@ pub(crate) fn art() {
         return;
     }
 
-    if read(app, at.gacha_kind) != RARE {
+    if unsafe { ((app + at.loaded) as *const u8).read() } == 0 {
         return;
     }
     let mut node = unsafe { ((app + at.options) as *const usize).read() };

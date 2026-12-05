@@ -16,6 +16,7 @@ const ROOM: usize = 8;
 
 pub type Translate = fn(i32) -> i32;
 pub type Filter = fn(Env, i32, &str) -> bool;
+pub type Finished = fn(Env, i32);
 pub type Frame = fn(Env, Object);
 
 type OnFilter = unsafe extern "C" fn(*mut c_void, Object, i32, Object) -> u8;
@@ -55,6 +56,7 @@ impl Slots {
 static GAME: OnceLock<Option<Game>> = OnceLock::new();
 static TRANSLATORS: Slots = Slots::new();
 static FILTERS: Slots = Slots::new();
+static FINISHED: Slots = Slots::new();
 static BEFORE: Slots = Slots::new();
 static AFTER: Slots = Slots::new();
 
@@ -64,6 +66,10 @@ pub fn translate(handler: Translate) -> bool {
 
 pub fn filter(handler: Filter) -> bool {
     FILTERS.add(handler as usize, "web view link filter")
+}
+
+pub fn finished(handler: Finished) -> bool {
+    FINISHED.add(handler as usize, "web view page handler")
 }
 
 pub fn before_frame(handler: Frame) -> bool {
@@ -129,8 +135,15 @@ extern "C" fn Java_jp_co_ponos_battlecats_MyActivity_onWebViewFilter(env: *mut c
 
 #[unsafe(no_mangle)]
 extern "C" fn Java_jp_co_ponos_battlecats_MyActivity_onWebViewResult(env: *mut c_void, class: Object, handle: i32, url: Object, ok: u8) {
+    let handle = translated(handle);
+
     if let Some(game) = game() {
-        unsafe { (game.result)(env, class, translated(handle), url, ok) };
+        unsafe { (game.result)(env, class, handle, url, ok) };
+    }
+
+    for handler in FINISHED.each() {
+        let handler = unsafe { mem::transmute::<usize, Finished>(handler) };
+        handler(Env::new(env), handle);
     }
 }
 

@@ -5,7 +5,10 @@ use std::{
 
 use proxy::{log, packs};
 
-use super::{catalog, page::{self, escape, picture}};
+use super::{
+    catalog,
+    page::{self, Icons, Page, escape},
+};
 
 const PAGES: &str = "https://ponosgames.com/information/appli/battlecats/gacha/";
 const RARITY_COLUMN: usize = 13;
@@ -30,7 +33,7 @@ type Forms = Vec<(String, String)>;
 
 static UNITS: Mutex<Vec<(u32, Forms)>> = Mutex::new(Vec::new());
 
-pub(crate) fn page(url: &str) -> Option<String> {
+pub(crate) fn page(url: &str) -> Option<Page> {
     let rest = url.strip_prefix(PAGES)?;
     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
     let mut parts = path.split('/');
@@ -45,10 +48,15 @@ pub(crate) fn page(url: &str) -> Option<String> {
     let rates = catalog::catalog().banners.iter().find(|banner| banner.set == set || banner.alternate == Some(set)).map(|banner| banner.rates);
     let units: Vec<Unit> = pool.iter().map(|&id| Unit { id, rarity: rarities.get(id as usize).copied().unwrap_or(-1), forms: forms(id, lang) }).collect();
 
+    let what = format!("gacha page for set {set} built with {} units", units.len());
+    Some(page::build(&what, |icons| render(kind, set, rates, &units, icons)))
+}
+
+fn render(kind: &str, set: u32, rates: Option<[u32; 5]>, units: &[Unit], icons: &mut Icons) -> String {
     let mut html = String::new();
-    let _ = write!(html, "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0\"><style>{STYLE}</style><script>{SCRIPT}</script></head><body><article><h2>{}</h2>", title(kind));
-    if let Some(banner) = picture(&format!("gatya_bnr{set}.png")) {
-        let _ = write!(html, "<p class=\"banner\"><img src=\"{banner}\" width=\"100%\"></p>");
+    let _ = write!(html, "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0\"><style>{STYLE}{}</style><script>{SCRIPT}{}</script></head><body><article><h2>{}</h2>", icons.style(), icons.script(), title(kind));
+    if let Some(banner) = icons.img(&format!("gatya_bnr{set}.png"), " width=\"100%\"") {
+        let _ = write!(html, "<p class=\"banner\">{banner}</p>");
     }
     let _ = write!(html, "<div class=\"block\"><p><span id=\"probability\"></span></p>");
     if let Some(rates) = rates {
@@ -65,14 +73,14 @@ pub(crate) fn page(url: &str) -> Option<String> {
         for unit in members {
             let _ = write!(html, "<div class=\"chara_block01{extra}\"><div class=\"chara_box01\"><table><tr><td class=\"txt01\"><p>Base Form</p></td><td class=\"txt01\"><p>Evolved Form</p></td></tr><tr>");
             for form in 0..2 {
-                let (name, _) = unit.forms.get(form).cloned().unwrap_or_default();
+                let name = unit.forms.get(form).map_or("", |(name, _)| name.as_str());
                 let icon = format!("uni{:03}_{}00.png", unit.id, if form == 0 { 'f' } else { 'c' });
-                let picture = picture(&icon).map(|data| format!("<span class=\"icon\"><img src=\"{data}\" alt=\"\"></span>")).unwrap_or_default();
-                let _ = write!(html, "<td class=\"txt02\"><div class=\"pict\"><p>{picture}</p></div><div class=\"name\"><p class=\"t01\">Unit</p><p class=\"t02\">{}</p></div></td>", escape(&name));
+                let picture = icons.img(&icon, " alt=\"\"").map(|img| format!("<span class=\"icon\">{img}</span>")).unwrap_or_default();
+                let _ = write!(html, "<td class=\"txt02\"><div class=\"pict\"><p>{picture}</p></div><div class=\"name\"><p class=\"t01\">Unit</p><p class=\"t02\">{}</p></div></td>", escape(name));
             }
             let _ = write!(html, "</tr><tr class=\"dsp\">");
             for form in 0..2 {
-                let (_, description) = unit.forms.get(form).cloned().unwrap_or_default();
+                let description = unit.forms.get(form).map_or("", |(_, description)| description.as_str());
                 let _ = write!(html, "<td class=\"txt03\"><p class=\"t0{}\">{}</p></td>", form + 1, description);
             }
             let _ = write!(html, "</tr></table></div><div class=\"half_line\"></div></div>");
@@ -88,8 +96,8 @@ pub(crate) fn page(url: &str) -> Option<String> {
         }
         let _ = write!(html, "<p class=\"{class}\"><span>{label}</span></p><div class=\"apc_chara01\"><ul>");
         for unit in &members {
-            if let Some(data) = picture(&format!("uni{:03}_f00.png", unit.id)) {
-                let _ = write!(html, "<li><span class=\"icon\"><img src=\"{data}\"></span></li>");
+            if let Some(img) = icons.img(&format!("uni{:03}_f00.png", unit.id), "") {
+                let _ = write!(html, "<li><span class=\"icon\">{img}</span></li>");
             }
         }
         let names: Vec<String> = members.iter().map(|unit| escape(unit.forms.first().map(|(name, _)| name.as_str()).unwrap_or(""))).collect();
@@ -97,9 +105,7 @@ pub(crate) fn page(url: &str) -> Option<String> {
     }
 
     let _ = write!(html, "<p><span class=\"fs76\">※ Units not listed above will not be received from draws from this set.</span></p></div></article></body></html>");
-
-    log::info(&format!("offline: gacha page for set {set} built with {} units, {} bytes", units.len(), html.len()));
-    Some(page::document(&html))
+    html
 }
 
 fn title(kind: &str) -> &'static str {
