@@ -83,7 +83,7 @@ Fills the mailbox. Without it, the mailbox is empty.
   - `unit`: a cat by unit ID. No `amount`. A cat already owned is unchanged.
   - `form`: a cat's true form by unit ID. No `amount`.
   - `orb`: talent orbs by their place in `equipmentlist.json`, from `0`.
-- `title`: the gift's name. `body`: optional, the text under it.
+- `title`: the gift's name. `body`: optional, the text under it; `<br>` starts a new line.
 
 A gift naming an item, cat or orb the game doesn't have is skipped.
 
