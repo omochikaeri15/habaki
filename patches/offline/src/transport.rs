@@ -14,6 +14,7 @@ use proxy::{Build, apk, dispatch, jni::{Env, Method, Object, Shared, Value, Vm},
 
 use super::{
     account,
+    admob,
     ads,
     billing,
     bundle::{Payload, Unavailable},
@@ -96,6 +97,7 @@ pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
     ads::resolve(env, game.activity.0);
     network::resolve(env, game.activity.0);
     billing::resolve(env, game.activity.0);
+    admob::resolve(env, game.activity.0);
     webview::resolve(env, game.activity.0);
     club::install(build);
     screen::install(build);

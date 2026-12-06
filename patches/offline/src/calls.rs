@@ -9,7 +9,7 @@ use proxy::{
     varargs::{Args, Raw},
 };
 
-use super::{ads, billing, inquiry, network, prefs, transport, webview};
+use super::{admob, ads, billing,inquiry, network, prefs, transport, webview};
 
 type CallIntMethodV = unsafe extern "C" fn(*mut c_void, Object, Method, Raw) -> i32;
 type CallBooleanMethodV = unsafe extern "C" fn(*mut c_void, Object, Method, Raw) -> u8;
@@ -64,7 +64,7 @@ unsafe extern "C" fn boolean_v(env: *mut c_void, object: Object, method: Method,
 unsafe extern "C" fn void_v(env: *mut c_void, object: Object, method: Method, args: Raw) {
     transport::prime(Env::new(env), object);
 
-    if billing::blocks(method) || ads::answer(Env::new(env), method) || webview::void_call(Env::new(env), object, method, unsafe { Args::new(args) }) {
+    if billing::blocks(method) || admob::blocks(method) || ads::answer(Env::new(env), method) || webview::void_call(Env::new(env), object, method, unsafe { Args::new(args) }) {
         return;
     }
 

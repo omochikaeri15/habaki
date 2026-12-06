@@ -2,7 +2,7 @@
 Makes the cat game fully offline. Nothing reaches the game's servers, and the game never asks for an update.
 
 - Banners, events, missions, bonuses and login rewards run on a schedule generated on the device.
-- Ad rewards are given without the ad.
+- Ad rewards are given without the ad, and no banner ads show.
 - One free Cat Ticket every day.
 - Officers' Club: Buy Gold Pass gives 30 days; Renew, in the last 3 days, adds 30 more.
 - No web page or network dialog opens.
