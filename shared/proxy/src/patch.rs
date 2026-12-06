@@ -113,6 +113,7 @@ pub struct Patch {
     pub edits: &'static [Edit],
     pub assets: &'static [&'static str],
     pub strings: &'static [Text],
+    pub metas: &'static [Text],
     pub builds: &'static [Build],
 }
 
@@ -128,6 +129,7 @@ impl Patch {
         edits: &[],
         assets: &[],
         strings: &[],
+        metas: &[],
         builds: &[],
     };
 }

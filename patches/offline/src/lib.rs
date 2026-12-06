@@ -71,7 +71,7 @@ mod vfs;
 #[cfg(target_os = "android")]
 mod webview;
 
-use proxy::{Build, Edit, Language, Patch, Permission, Region};
+use proxy::{Build, Edit, Language, Patch, Permission, Region, Text};
 
 #[cfg(target_arch = "aarch64")]
 const BUILDS: &[Build] = &[Build { id: "d0fb41f0a8376c57634dbbff78be8b20b74af34a", region: Region::En, version: "15.7.0" }];
@@ -100,6 +100,11 @@ pub const PATCH: Patch = Patch {
         Edit { file: OPTIONS, key: "22", column: 2, value: "235" },
         Edit { file: OPTIONS, key: "26", column: 2, value: "260" },
         Edit { file: TEXTS, key: "purchase_unable_android", column: 1, value: "Offline version does not support In-App Purchases" },
+    ],
+    metas: &[
+        Text { name: "firebase_analytics_collection_deactivated", value: "true" },
+        Text { name: "firebase_messaging_auto_init_enabled", value: "false" },
+        Text { name: "com.google.android.gms.ads.DELAY_APP_MEASUREMENT_INIT", value: "true" },
     ],
     builds: BUILDS,
     ..Patch::DEFAULT
