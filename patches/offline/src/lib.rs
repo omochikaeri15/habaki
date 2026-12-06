@@ -3,6 +3,8 @@ mod account;
 #[cfg(target_os = "android")]
 mod ads;
 #[cfg(target_os = "android")]
+mod billing;
+#[cfg(target_os = "android")]
 mod boost;
 #[cfg(target_os = "android")]
 mod bundle;

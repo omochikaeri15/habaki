@@ -9,7 +9,7 @@ use proxy::{
     varargs::{Args, Raw},
 };
 
-use super::{ads, inquiry, network, prefs, transport, webview};
+use super::{ads, billing, inquiry, network, prefs, transport, webview};
 
 type CallIntMethodV = unsafe extern "C" fn(*mut c_void, Object, Method, Raw) -> i32;
 type CallBooleanMethodV = unsafe extern "C" fn(*mut c_void, Object, Method, Raw) -> u8;
@@ -53,7 +53,7 @@ unsafe extern "C" fn int_v(env: *mut c_void, object: Object, method: Method, arg
 }
 
 unsafe extern "C" fn boolean_v(env: *mut c_void, object: Object, method: Method, args: Raw) -> u8 {
-    if let Some(value) = network::answer(method).or_else(|| ads::available(method)).or_else(|| webview::bool_call(Env::new(env), object, method, unsafe { Args::new(args) })).or_else(|| prefs::answer_boolean(Env::new(env), method, unsafe { Args::new(args) })) {
+    if let Some(value) = network::answer(method).or_else(|| billing::ready(method)).or_else(|| ads::available(method)).or_else(|| webview::bool_call(Env::new(env), object, method, unsafe { Args::new(args) })).or_else(|| prefs::answer_boolean(Env::new(env), method, unsafe { Args::new(args) })) {
         return value;
     }
 
@@ -64,7 +64,7 @@ unsafe extern "C" fn boolean_v(env: *mut c_void, object: Object, method: Method,
 unsafe extern "C" fn void_v(env: *mut c_void, object: Object, method: Method, args: Raw) {
     transport::prime(Env::new(env), object);
 
-    if ads::answer(Env::new(env), method) || webview::void_call(Env::new(env), object, method, unsafe { Args::new(args) }) {
+    if billing::blocks(method) || ads::answer(Env::new(env), method) || webview::void_call(Env::new(env), object, method, unsafe { Args::new(args) }) {
         return;
     }
 

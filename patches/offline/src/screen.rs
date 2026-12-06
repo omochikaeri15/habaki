@@ -55,12 +55,12 @@ static SWITCHED: Mutex<bool> = Mutex::new(false);
 
 pub(crate) fn install(build: &Build) {
     let Some(at) = TABLE.iter().find(|at| at.build == build.id) else {
-        log::warn("offline: no application address for this build; web pages fade in and out as they do online");
+        log::warn("offline: no application address for this build; web pages fade in and out as they do online and a sale page the game opens by itself can lock the screen");
         return;
     };
 
     let Some(base) = image::base() else {
-        log::warn("offline: the game library's base could not be found; web pages fade in and out as they do online");
+        log::warn("offline: the game library's base could not be found; web pages fade in and out as they do online and a sale page the game opens by itself can lock the screen");
         return;
     };
 
@@ -91,6 +91,17 @@ pub(crate) fn app() -> Option<usize> {
 
 pub(crate) fn layout() -> Option<&'static Layout> {
     APP.get().map(|&(_, layout)| layout)
+}
+
+pub(crate) fn take_request(pages: &[i32]) -> Option<i32> {
+    let &(app, at) = APP.get()?;
+    let page = read(app, at.page);
+    if !requested(app, at) || read(app, at.busy) != 0 || !pages.contains(&page) {
+        return None;
+    }
+
+    unsafe { ((app + at.requested) as *mut u8).write(0) };
+    Some(page)
 }
 
 pub(crate) fn gacha_off() -> Option<bool> {

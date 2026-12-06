@@ -9,7 +9,7 @@ use std::{
 
 use proxy::{Build, image, jni::Vm, log, slots};
 
-use super::{ads, inquiry, screen, special, tickets, transport, webview};
+use super::{ads, inquiry, sales, screen, special, tickets, transport, webview};
 
 type Step = unsafe extern "C" fn(*mut c_void) -> usize;
 type Settle = unsafe extern "C" fn(*mut c_void);
@@ -42,18 +42,18 @@ static VM: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 
 pub(crate) fn install(build: &Build, vm: *mut c_void) {
     let Some(at) = TABLE.iter().find(|at| at.build == build.id) else {
-        log::warn("offline: no frame addresses for this build; web pages close one frame late");
+        log::warn("offline: no frame addresses for this build; web pages close one frame late and a sale page the game opens by itself can lock the screen");
         return;
     };
 
     let Some(base) = image::base() else {
-        log::warn("offline: the game library's base could not be found; web pages close one frame late");
+        log::warn("offline: the game library's base could not be found; web pages close one frame late and a sale page the game opens by itself can lock the screen");
         return;
     };
 
     let word = |offset: usize| unsafe { ((base + offset) as *const usize).read() };
     if word(at.process_slot) != base + at.process || word(at.draw_slot) != base + at.draw {
-        log::warn("offline: the application's frame methods do not match; web pages close one frame late");
+        log::warn("offline: the application's frame methods do not match; web pages close one frame late and a sale page the game opens by itself can lock the screen");
         return;
     }
 
@@ -70,11 +70,12 @@ pub(crate) fn install(build: &Build, vm: *mut c_void) {
     let process = slots::write((base + at.process_slot) as *mut *const c_void, process_hook as Step as *const c_void);
     let draw = slots::write((base + at.draw_slot) as *mut *const c_void, draw_hook as Step as *const c_void);
     if !process || !draw {
-        log::warn("offline: the application's frame methods could not be taken over; web pages close one frame late");
+        log::warn("offline: the application's frame methods could not be taken over; web pages close one frame late and a sale page the game opens by itself can lock the screen");
     }
 }
 
 unsafe extern "C" fn process_hook(app: *mut c_void) -> usize {
+    sales::decline();
     screen::hasten();
     inquiry::hide();
     STEPS.get().map_or(0, |steps| unsafe { (steps.process)(app) })
