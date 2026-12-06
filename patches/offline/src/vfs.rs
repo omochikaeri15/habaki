@@ -294,29 +294,28 @@ unsafe extern "C" fn close(cookie: *mut c_void) -> c_int {
 }
 
 unsafe extern "C" fn fopen_hook(path: *const c_char, mode: *const c_char) -> *mut FILE {
+    let reading = !mode.is_null() && unsafe { CStr::from_ptr(mode) }.to_bytes().first() == Some(&b'r') && !unsafe { CStr::from_ptr(mode) }.to_bytes().contains(&b'+');
+    let name = if path.is_null() { String::new() } else { unsafe { CStr::from_ptr(path) }.to_string_lossy().rsplit('/').next().unwrap_or_default().to_string() };
+
+    if reading && let Some(entry) = lookup(path) {
+        return serve(&name, entry);
+    }
+
     let real = unsafe { libc::fopen(path, mode) };
     if !real.is_null() || mode.is_null() {
         return real;
     }
-    if unsafe { mode.read() } != b'r' as c_char {
+    if !reading {
         if lookup(path).is_some() {
             log::warn(&format!("offline: a store-served name was opened for writing with mode {}", unsafe { CStr::from_ptr(mode) }.to_string_lossy()));
         }
         return real;
     }
 
-    let name = unsafe { CStr::from_ptr(path) }.to_string_lossy();
-    let name = name.rsplit('/').next().unwrap_or_default();
-
-    match lookup(path) {
-        Some(entry) => serve(name, entry),
-        None => {
-            if INDEX.get().is_some() && path_is_absolute(path) && [".list", ".pack", ".ogg", ".caf"].iter().any(|ending| name.ends_with(ending)) {
-                log::warn(&format!("offline: {name} is neither on disk nor in the bundled store"));
-            }
-            ptr::null_mut()
-        }
+    if INDEX.get().is_some() && path_is_absolute(path) && [".list", ".pack", ".ogg", ".caf"].iter().any(|ending| name.ends_with(ending)) {
+        log::warn(&format!("offline: {name} is neither in the bundled store nor on disk"));
     }
+    ptr::null_mut()
 }
 
 unsafe extern "C" fn freopen_hook(path: *const c_char, mode: *const c_char, stream: *mut FILE) -> *mut FILE {
@@ -328,18 +327,14 @@ unsafe extern "C" fn freopen_hook(path: *const c_char, mode: *const c_char, stre
 }
 
 unsafe extern "C" fn stat_hook(path: *const c_char, buffer: *mut Stat) -> c_int {
-    let real = unsafe { libc::stat(path, buffer) };
-    if real == 0 || buffer.is_null() {
-        return real;
+    if !buffer.is_null()
+        && let Some(entry) = lookup(path)
+    {
+        fill(buffer, entry.size);
+        return 0;
     }
 
-    match lookup(path) {
-        Some(entry) => {
-            fill(buffer, entry.size);
-            0
-        }
-        None => real,
-    }
+    unsafe { libc::stat(path, buffer) }
 }
 
 unsafe extern "C" fn fileno_hook(stream: *mut FILE) -> c_int {
