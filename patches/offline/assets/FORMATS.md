@@ -84,7 +84,7 @@ Fills the mailbox. Without it, the mailbox is empty.
   - `form`: a cat's true form by unit ID. No `amount`.
   - `orb`: talent orbs by their place in `equipmentlist.json`, from `0`.
 - `title`: the gift's name. `body`: optional, the text under it; `<br>` starts a new line.
-- `icon`: optional, the gift's picture. Empty or `-` is the game's own: one reward shows its own picture (a cat for `unit` and `form`, a bag for `orb`), several show a bag. Otherwise a reward without `amount` whose picture it takes (`item:203`, `unit:43`), or `picture:` and the number in `img045_<number>_en.png` (`picture:72` is a question mark, the 900s are bundles).
+- `icon`: optional, the gift's picture. Empty or `-` is the game's own: one reward shows its own picture, several show a bag. Items have their own pictures; every cat and true form shares one cat picture, and orbs show a bag. Otherwise a reward without `amount` whose picture it takes (`item:203`, or `unit:43` for the cat picture), or `picture:` and the number in `img045_<number>_en.png` (`picture:72` is a question mark, the 900s are bundles).
 
 A gift naming an item, cat or orb the game doesn't have is skipped. A picture the game doesn't have is ignored.
 
