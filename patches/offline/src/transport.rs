@@ -22,6 +22,7 @@ use super::{
     club,
     control,
     downloader,
+    firebase,
     frame,
     gifts,
     inquiry,
@@ -94,6 +95,7 @@ pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
         return false;
     };
 
+    firebase::silence(env);
     ads::resolve(env, game.activity.0);
     network::resolve(env, game.activity.0);
     billing::resolve(env, game.activity.0);

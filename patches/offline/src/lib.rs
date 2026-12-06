@@ -23,6 +23,8 @@ mod control;
 #[cfg(target_os = "android")]
 mod downloader;
 #[cfg(target_os = "android")]
+mod firebase;
+#[cfg(target_os = "android")]
 mod frame;
 #[cfg(target_os = "android")]
 mod gacha;
@@ -91,7 +93,7 @@ pub(crate) const LANGUAGES: &[Language] = &[Language::En];
 pub const PATCH: Patch = Patch {
     name: "Offline",
     required: true,
-    permissions: &[Permission::Remove("android.permission.INTERNET")],
+    permissions: &[Permission::Remove("android.permission.INTERNET"), Permission::Remove("com.google.android.gms.permission.AD_ID")],
     downloads: LANGUAGES,
     edits: &[
         Edit { file: OPTIONS, key: "19", column: 2, value: "255" },

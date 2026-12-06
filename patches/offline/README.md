@@ -6,6 +6,7 @@ Makes the cat game fully offline. Nothing reaches the game's servers, and the ga
 - One free Cat Ticket every day.
 - Officers' Club: Buy Gold Pass gives 30 days; Renew, in the last 3 days, adds 30 more.
 - No web page or network dialog opens.
+- Google Play services is cut off too: analytics and push registration are switched off as the game starts, the advertising ID is withheld, and the account's store purchases are never read.
 - English only: the game starts in English without asking, and Change Language does nothing.
 - A loaded save's inquiry code is replaced with `offline` and its account token is cleared, so real codes are never shown or kept.
 - Downloaded data is read from the bundled store; nothing is unpacked a second time.
