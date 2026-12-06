@@ -9,7 +9,7 @@ use super::{
     LANGUAGES,
     calendar::{self, EPOCH, Now, SWITCH},
     catalog::{Bundle, Catalog, Kind, Window, catalog},
-    overrides::{Content, Entry, Hours, Overrides, Perk, When},
+    overrides::{Content, Entry, Hours, Overrides, Perk, STARTER_SLOTS, When},
     random::Stream,
 };
 
@@ -21,6 +21,9 @@ const DAILY: u32 = 1;
 const STARTER_TYPE_FIELD: usize = 4;
 const STARTER_SINGLE: &str = "2";
 const STARTER_ELEVEN: &str = "3";
+const STARTER_COUNT_FIELD: usize = 5;
+const STARTER_ENTRY: usize = 15;
+const STARTER_PRICE: usize = 1;
 const LOGIN_EVENTS: u32 = 100_000;
 const STAMPS: &str = "Login Stamps";
 const STAMPS_TEXT: &str = "Log in each day for a new stamp";
@@ -688,8 +691,10 @@ fn gatya(catalog: &Catalog, (now, local): (Now, Now), collabs: &[CollabRun], spa
         }
         None => Vec::new(),
     };
+    let starters = starter_slots(file);
     for tail in catalog.gatya.iter().filter(|tail| file.banners.is_none() || starter_special(tail)) {
-        dated(&mut rows, Window { start: FIRST, start_time: 0, end: now.day + ENDLESS, end_time: SWITCH }, tail);
+        let shaped = starter_special(tail).then(|| starter_row(tail, starters)).flatten();
+        dated(&mut rows, Window { start: FIRST, start_time: 0, end: now.day + ENDLESS, end_time: SWITCH }, shaped.as_deref().unwrap_or(tail));
     }
     for timed in normal {
         for tail in catalog.gatya.iter().filter(|tail| !starter_special(tail)).filter_map(|tail| retimed(tail, timed.clock)) {
@@ -912,6 +917,35 @@ fn subs(clock: Option<Clock>) -> String {
 
 fn starter_special(tail: &str) -> bool {
     matches!(tail.split('\t').nth(STARTER_TYPE_FIELD), Some(STARTER_SINGLE | STARTER_ELEVEN))
+}
+
+fn starter_slots(file: &Overrides) -> u8 {
+    file.bonuses
+        .iter()
+        .flatten()
+        .filter_map(|entry| match entry.content {
+            Content::Special { slots } => Some(slots),
+            _ => None,
+        })
+        .reduce(|union, slots| union | slots)
+        .unwrap_or(STARTER_SLOTS)
+}
+
+fn starter_row(tail: &str, slots: u8) -> Option<String> {
+    let fields: Vec<&str> = tail.split('\t').collect();
+    let head = fields.get(..STARTER_COUNT_FIELD)?;
+    let template = fields.get(STARTER_COUNT_FIELD + 1..STARTER_COUNT_FIELD + 1 + STARTER_ENTRY)?;
+    let count = u8::BITS - slots.leading_zeros();
+
+    let mut row = format!("{}\t{count}", head.join("\t"));
+    for slot in 0..count {
+        let priced = slots & (1 << slot) != 0;
+        for (index, field) in template.iter().enumerate() {
+            let field = if index == STARTER_PRICE && !priced { "0" } else { field };
+            let _ = write!(row, "\t{field}");
+        }
+    }
+    (count > 0).then_some(row)
 }
 
 fn retimed(tail: &str, clock: Option<Clock>) -> Option<String> {

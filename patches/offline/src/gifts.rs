@@ -7,12 +7,11 @@ use proxy::{log, packs, save::Entry};
 
 use super::{
     calendar::{self, EPOCH, Now, SWITCH},
-    overrides::{self, Content, Prize, Reward, When},
+    mailbox::{self, BAG, CAT, ROW, ROWS},
+    overrides::{self, Choice, Content, Prize, Reward, When},
     screen,
 };
 
-const ROWS: usize = 0x113;
-const ROW: usize = 0x40;
 const DAY: i64 = 1440;
 const UNITS: &str = "unitbuy.csv";
 const ORBS: &str = "equipmentlist.json";
@@ -40,11 +39,19 @@ pub(crate) fn list() -> String {
     let minute = now.day * DAY + overrides::minutes(now.hhmm);
     let aligned = seconds - seconds.rem_euclid(60);
 
+    let mut pictures = Vec::new();
     let presents: Vec<String> = running(&entries, now)
         .iter()
         .filter(|gift| !claimed.contains(&gift.code))
-        .filter_map(|gift| present(gift, aligned - (minute - gift.start) * 60))
+        .filter_map(|gift| {
+            let text = present(gift, aligned - (minute - gift.start) * 60)?;
+            if let Some(number) = picture(gift.entry) {
+                pictures.push((gift.code, number));
+            }
+            Some(text)
+        })
         .collect();
+    mailbox::choose(pictures);
 
     format!(r#"{{"presents":[{}]}}"#, presents.join(","))
 }
@@ -57,7 +64,7 @@ pub(crate) fn count() -> usize {
 }
 
 pub(crate) fn claim(code: &str) -> Option<u64> {
-    let code = Some(code).filter(|code| code.len() == CODE && code.bytes().all(|b| b.is_ascii_hexdigit())).and_then(|code| u64::from_str_radix(code, 16).ok())?;
+    let code = self::code(code)?;
     let entries = overrides::gifts().unwrap_or_default();
     let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
 
@@ -87,6 +94,10 @@ pub(crate) fn record(code: u64) {
 
     CLAIMED.write(&kept.iter().flat_map(|code| code.to_le_bytes()).collect::<Vec<u8>>());
     log::info(&format!("offline: gift {code:016x} was claimed; the game saves it with its rewards"));
+}
+
+pub(super) fn code(text: &str) -> Option<u64> {
+    Some(text).filter(|text| text.len() == CODE && text.bytes().all(|b| b.is_ascii_hexdigit())).and_then(|text| u64::from_str_radix(text, 16).ok())
 }
 
 fn claimed() -> Vec<u64> {
@@ -141,20 +152,56 @@ fn items(entry: &overrides::Entry) -> Option<Vec<(u32, u32, u32)>> {
     rewards.iter().map(item).collect()
 }
 
-fn item(reward: &Reward) -> Option<(u32, u32, u32)> {
-    let id = reward.id;
-    let within = |count: usize| usize::try_from(id).is_ok_and(|id| id < count);
-    let (found, kind) = match reward.prize {
-        Prize::Item => (row(id).map(|row| (row, ITEM, reward.amount)), "item"),
-        Prize::Unit => (within(units()).then_some((id, UNIT, 1)), "unit"),
-        Prize::Form => (within(units()).then_some((id, FORM, 1)), "form"),
-        Prize::Orb => (within(orbs()).then_some((id, ORB, reward.amount)), "orb"),
+fn picture(entry: &overrides::Entry) -> Option<i32> {
+    let Content::Gift { icon: Some(icon), .. } = &entry.content else {
+        return mailbox::usual();
     };
 
+    let number = match &icon.choice {
+        Some(Choice::Reward(reward)) => resolve(reward).and_then(|(id, _, _)| {
+            mailbox::picture(match reward.prize {
+                Prize::Item => id,
+                Prize::Unit | Prize::Form => CAT,
+                Prize::Orb => BAG,
+            })
+        }),
+        Some(Choice::Picture(number)) => i32::try_from(*number).ok(),
+        None => None,
+    };
+
+    if let Some(number) = number.filter(|number| mailbox::exists(*number)) {
+        return Some(number);
+    }
+
+    log::warn(&format!("offline: gift.tsv asks for the picture {}, which this game does not have; that gift shows its usual picture", icon.text));
+    mailbox::usual()
+}
+
+fn item(reward: &Reward) -> Option<(u32, u32, u32)> {
+    let found = resolve(reward);
+
     if found.is_none() {
-        log::warn(&format!("offline: gift.tsv gives {kind} {id}, which this game does not have; that gift is left out"));
+        let kind = match reward.prize {
+            Prize::Item => "item",
+            Prize::Unit => "unit",
+            Prize::Form => "form",
+            Prize::Orb => "orb",
+        };
+        log::warn(&format!("offline: gift.tsv gives {kind} {}, which this game does not have; that gift is left out", reward.id));
     }
     found
+}
+
+fn resolve(reward: &Reward) -> Option<(u32, u32, u32)> {
+    let id = reward.id;
+    let within = |count: usize| usize::try_from(id).is_ok_and(|id| id < count);
+
+    match reward.prize {
+        Prize::Item => row(id).map(|row| (row, ITEM, reward.amount)),
+        Prize::Unit => within(units()).then_some((id, UNIT, 1)),
+        Prize::Form => within(units()).then_some((id, FORM, 1)),
+        Prize::Orb => within(orbs()).then_some((id, ORB, reward.amount)),
+    }
 }
 
 fn row(server: u32) -> Option<u32> {

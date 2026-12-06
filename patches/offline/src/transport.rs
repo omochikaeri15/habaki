@@ -27,6 +27,7 @@ use super::{
     gifts,
     inquiry,
     language,
+    mailbox,
     network,
     prefs,
     sales,
@@ -103,6 +104,7 @@ pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
     webview::resolve(env, game.activity.0);
     club::install(build);
     screen::install(build);
+    mailbox::install(build);
     packs::install(build);
     downloader::install(build);
     verify::install(build);

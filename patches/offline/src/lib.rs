@@ -35,6 +35,8 @@ mod inquiry;
 #[cfg(target_os = "android")]
 mod language;
 #[cfg(target_os = "android")]
+mod mailbox;
+#[cfg(target_os = "android")]
 mod network;
 #[cfg(target_os = "android")]
 mod overrides;

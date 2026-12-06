@@ -12,6 +12,8 @@ const MIDNIGHT: u32 = 2400;
 const BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const PRIME: u64 = 0x0100_0000_01b3;
 const FEEDS: [&str; 6] = ["banner.tsv", "event.tsv", "mission.tsv", "bonus.tsv", "login.tsv", "boost.tsv"];
+const RARE_SLOTS: u32 = 6;
+pub(crate) const STARTER_SLOTS: u8 = 0b1111;
 
 #[derive(Clone, Copy)]
 pub(crate) enum When {
@@ -44,6 +46,16 @@ pub(crate) struct Reward {
     pub(crate) amount: u32,
 }
 
+pub(crate) enum Choice {
+    Reward(Reward),
+    Picture(u32),
+}
+
+pub(crate) struct Icon {
+    pub(crate) text: String,
+    pub(crate) choice: Option<Choice>,
+}
+
 pub(crate) enum Content {
     Banner { slot: usize, set: u32, rates: [u32; 5], text: String },
     Capsule { position: usize, set: u32, rates: [u32; 5] },
@@ -52,8 +64,8 @@ pub(crate) enum Content {
     Ids(Vec<u32>),
     Login(u32),
     Bonus { perk: Perk, maps: Vec<i32> },
-    Special,
-    Gift { rewards: Vec<Reward>, title: String, body: String },
+    Special { slots: u8 },
+    Gift { rewards: Vec<Reward>, title: String, body: String, icon: Option<Icon> },
 }
 
 #[derive(Clone, Copy)]
@@ -217,7 +229,17 @@ fn login(cells: &[&str]) -> Option<Content> {
 fn gift(cells: &[&str]) -> Option<Content> {
     let rewards = cells.first()?.split(',').map(|part| reward(part.trim())).collect::<Option<Vec<Reward>>>()?;
 
-    Some(Content::Gift { rewards, title: text(cells.get(1)), body: text(cells.get(2)) })
+    Some(Content::Gift { rewards, title: text(cells.get(1)), body: text(cells.get(2)), icon: icon(cells.get(3)) })
+}
+
+fn icon(cell: Option<&&str>) -> Option<Icon> {
+    let cell = cell.copied().filter(|cell| !cell.is_empty() && *cell != "-")?;
+    let choice = match cell.split_once(':') {
+        Some(("picture", number)) => number.trim().parse().ok().map(Choice::Picture),
+        _ => reward(cell).filter(|_| cell.matches(':').count() == 1).map(Choice::Reward),
+    };
+
+    Some(Icon { text: cell.to_owned(), choice })
 }
 
 fn reward(text: &str) -> Option<Reward> {
@@ -235,9 +257,15 @@ fn reward(text: &str) -> Option<Reward> {
     parts.next().is_none().then_some(Reward { prize, id, amount })
 }
 
+fn slots(cell: Option<&&str>) -> Option<u8> {
+    cell.filter(|cell| !cell.is_empty() && **cell != "-").map_or(Some(STARTER_SLOTS), |cell| {
+        cell.split(',').map(|slot| slot.trim().parse::<u32>().ok().filter(|slot| *slot < RARE_SLOTS)).try_fold(0u8, |mask, slot| slot.map(|slot| mask | 1 << slot))
+    })
+}
+
 fn bonus(cells: &[&str]) -> Option<Content> {
     let perk = match *cells.first()? {
-        "special" => return Some(Content::Special),
+        "special" => return slots(cells.get(1)).map(|slots| Content::Special { slots }),
         "meownesday" => Perk::Meownesday,
         "energy" => Perk::Energy,
         "xp" => Perk::Xp,

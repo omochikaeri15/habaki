@@ -78,7 +78,7 @@ fn planned() -> Option<&'static [overrides::Entry]> {
         return Some(planned.as_slice());
     }
 
-    let planned = overrides::bonuses()?.into_iter().filter(|entry| matches!(entry.content, Content::Special)).collect();
+    let planned = overrides::bonuses()?.into_iter().filter(|entry| matches!(entry.content, Content::Special { .. })).collect();
     Some(PLANNED.get_or_init(|| planned).as_slice())
 }
 
