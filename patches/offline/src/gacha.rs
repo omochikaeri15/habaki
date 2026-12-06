@@ -14,6 +14,8 @@ const PAGES: &str = "https://ponosgames.com/information/appli/battlecats/gacha/"
 const RARITY_COLUMN: usize = 13;
 const SET_TABLE: &str = "GatyaDataSetR1.csv";
 const UNIT_TABLE: &str = "unitbuy.csv";
+const OPTION_TABLE: &str = "GatyaData_Option_SetR.tsv";
+const PICTURE_COLUMN: usize = 9;
 const LEGEND: i32 = 5;
 const UBER: i32 = 4;
 const SUPER: i32 = 3;
@@ -29,6 +31,7 @@ struct Unit {
 
 static RARITIES: OnceLock<Vec<i32>> = OnceLock::new();
 static SETS: OnceLock<Vec<Vec<u32>>> = OnceLock::new();
+static PICTURES: OnceLock<Vec<Option<u32>>> = OnceLock::new();
 type Forms = Vec<(String, String)>;
 
 static UNITS: Mutex<Vec<(u32, Forms)>> = Mutex::new(Vec::new());
@@ -48,14 +51,16 @@ pub(crate) fn page(url: &str) -> Option<Page> {
     let rates = catalog::catalog().banners.iter().find(|banner| banner.set == set || banner.alternate == Some(set)).map(|banner| banner.rates);
     let units: Vec<Unit> = pool.iter().map(|&id| Unit { id, rarity: rarities.get(id as usize).copied().unwrap_or(-1), forms: forms(id, lang) }).collect();
 
+    let banner = PICTURES.get_or_init(load_pictures).get(set as usize).copied().flatten().unwrap_or(set);
+
     let what = format!("gacha page for set {set} built with {} units", units.len());
-    Some(page::build(&what, |icons| render(kind, set, rates, &units, icons)))
+    Some(page::build(&what, |icons| render(kind, banner, rates, &units, icons)))
 }
 
-fn render(kind: &str, set: u32, rates: Option<[u32; 5]>, units: &[Unit], icons: &mut Icons) -> String {
+fn render(kind: &str, banner: u32, rates: Option<[u32; 5]>, units: &[Unit], icons: &mut Icons) -> String {
     let mut html = String::new();
     let _ = write!(html, "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0\"><style>{STYLE}{}</style><script>{SCRIPT}{}</script></head><body><article><h2>{}</h2>", icons.style(), icons.script(), title(kind));
-    if let Some(banner) = icons.img(&format!("gatya_bnr{set}.png"), " width=\"100%\"") {
+    if let Some(banner) = icons.img(&format!("gatya_bnr{banner:02}.png"), " width=\"100%\"") {
         let _ = write!(html, "<p class=\"banner\">{banner}</p>");
     }
     let _ = write!(html, "<div class=\"block\"><p><span id=\"probability\"></span></p>");
@@ -130,6 +135,14 @@ fn load_sets() -> Vec<Vec<u32>> {
         return Vec::new();
     };
     String::from_utf8_lossy(&bytes).lines().map(|line| line.split(',').map_while(|cell| cell.trim().parse::<i32>().ok()).take_while(|id| *id >= 0).map(|id| id as u32).collect()).collect()
+}
+
+fn load_pictures() -> Vec<Option<u32>> {
+    let Some(bytes) = packs::read(OPTION_TABLE) else {
+        log::warn("offline: the gacha option table could not be read from the game; a set that shows another set's banner has none on its page");
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&bytes).lines().skip(1).map(|line| line.split('\t').nth(PICTURE_COLUMN).and_then(|cell| cell.trim().parse().ok())).collect()
 }
 
 fn forms(id: u32, lang: &str) -> Vec<(String, String)> {

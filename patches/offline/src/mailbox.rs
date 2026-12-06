@@ -39,7 +39,8 @@ struct Quiet {
 struct Addresses {
     build: &'static str,
     setup: Hook,
-    quiet: Quiet,
+    claim: Quiet,
+    list: Quiet,
     code: usize,
     failed: usize,
 }
@@ -53,28 +54,32 @@ const TABLE: &[Addresses] = &[
     Addresses {
         build: "11b681f0f4ade956a112e09769917aed4d6c2b0e",
         setup: Hook { offset: 0x96_bda0, head: &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0xd8, 0x02, 0x00, 0x00], length: 20 },
-        quiet: Quiet { offset: 0x96_ba87, expected: &[0xe8, 0x34, 0x02, 0xee, 0xff], replacement: &[0x0f, 0x1f, 0x44, 0x00, 0x00] },
+        claim: Quiet { offset: 0x96_ba87, expected: &[0xe8, 0x34, 0x02, 0xee, 0xff], replacement: &[0x0f, 0x1f, 0x44, 0x00, 0x00] },
+        list: Quiet { offset: 0x96_ef1f, expected: &[0xe8, 0x9c, 0xcd, 0xed, 0xff], replacement: &[0x0f, 0x1f, 0x44, 0x00, 0x00] },
         code: 0x50,
         failed: 0x1dc,
     },
     Addresses {
         build: "d0fb41f0a8376c57634dbbff78be8b20b74af34a",
         setup: Hook { offset: 0x8c_d7c0, head: &[0xfd, 0x7b, 0xba, 0xa9, 0xfc, 0x6f, 0x01, 0xa9, 0xfa, 0x67, 0x02, 0xa9, 0xf8, 0x5f, 0x03, 0xa9], length: 16 },
-        quiet: Quiet { offset: 0x8c_d528, expected: &[0xe4, 0x07, 0xfc, 0x97], replacement: &[0x1f, 0x20, 0x03, 0xd5] },
+        claim: Quiet { offset: 0x8c_d528, expected: &[0xe4, 0x07, 0xfc, 0x97], replacement: &[0x1f, 0x20, 0x03, 0xd5] },
+        list: Quiet { offset: 0x8d_007c, expected: &[0x0f, 0xfd, 0xfb, 0x97], replacement: &[0x1f, 0x20, 0x03, 0xd5] },
         code: 0x50,
         failed: 0x1dc,
     },
     Addresses {
         build: "0d9a0ca4c0c48a0317b2f07a996910fc587c077e",
         setup: Hook { offset: 0x81_4804, head: &[0xf0, 0x4f, 0x2d, 0xe9, 0x1c, 0xb0, 0x8d, 0xe2], length: 8 },
-        quiet: Quiet { offset: 0x81_44dc, expected: &[0x8a, 0x78, 0xfb, 0xeb], replacement: &[0x00, 0xf0, 0x20, 0xe3] },
+        claim: Quiet { offset: 0x81_44dc, expected: &[0x8a, 0x78, 0xfb, 0xeb], replacement: &[0x00, 0xf0, 0x20, 0xe3] },
+        list: Quiet { offset: 0x81_729c, expected: &[0x1a, 0x6d, 0xfb, 0xeb], replacement: &[0x00, 0xf0, 0x20, 0xe3] },
         code: 0x28,
         failed: 0x16c,
     },
     Addresses {
         build: "5dceb1d1188b0bede090e70987aa823161a08844",
         setup: Hook { offset: 0x97_5d60, head: &[0x55, 0x89, 0xe5, 0x53, 0x57, 0x56, 0x81, 0xec, 0xbc, 0x01, 0x00, 0x00], length: 12 },
-        quiet: Quiet { offset: 0x97_5aa3, expected: &[0xe8, 0x38, 0x11, 0xec, 0xff], replacement: &[0x0f, 0x1f, 0x44, 0x00, 0x00] },
+        claim: Quiet { offset: 0x97_5aa3, expected: &[0xe8, 0x38, 0x11, 0xec, 0xff], replacement: &[0x0f, 0x1f, 0x44, 0x00, 0x00] },
+        list: Quiet { offset: 0x97_8f64, expected: &[0xe8, 0x77, 0xdc, 0xeb, 0xff], replacement: &[0x0f, 0x1f, 0x44, 0x00, 0x00] },
         code: 0x28,
         failed: 0x160,
     },
@@ -99,10 +104,16 @@ pub(super) fn install(build: &Build) {
         return;
     };
 
-    if image::holds(base, at.quiet.offset, at.quiet.expected) && image::patch(base, at.quiet.offset, at.quiet.replacement) {
+    if quiet(base, &at.claim) {
         log::info("offline: claiming a gift no longer opens the connecting dialog");
     } else {
         log::warn("offline: the mailbox's connecting dialog does not match this build; claiming a gift flashes it");
+    }
+
+    if quiet(base, &at.list) {
+        log::info("offline: opening the mailbox no longer opens the connecting dialog");
+    } else {
+        log::warn("offline: the mailbox's list request does not match this build; opening the mailbox flashes the connecting dialog");
     }
 
     if FIELDS.set(Fields { code: at.code, failed: at.failed }).is_err() {
@@ -114,6 +125,10 @@ pub(super) fn install(build: &Build) {
         Some(trampoline) => SETUP.store(trampoline, Ordering::Release),
         None => log::warn("offline: the mailbox's picture code does not match this build; gifts show the game's own pictures and a gift whose picture is missing cannot be claimed"),
     }
+}
+
+fn quiet(base: usize, at: &Quiet) -> bool {
+    image::holds(base, at.offset, at.expected) && image::patch(base, at.offset, at.replacement)
 }
 
 pub(super) fn choose(pictures: Vec<(u64, i32)>) {
