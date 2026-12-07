@@ -66,6 +66,10 @@ pub(super) fn loaded(own: bool) {
     OWN.store(own, Ordering::Release);
 }
 
+pub(super) fn own() -> bool {
+    OWN.load(Ordering::Acquire)
+}
+
 unsafe extern "C" fn health(first: usize, second: usize, third: usize, fourth: usize, entry: usize) -> usize {
     let Some(original) = original(0) else {
         return 0;

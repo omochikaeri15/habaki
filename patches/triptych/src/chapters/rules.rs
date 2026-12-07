@@ -31,6 +31,7 @@ impl Range {
 pub(super) struct Chapter {
     pub(super) cost: Option<i32>,
     strength: Option<i32>,
+    pub(super) base: Option<i32>,
     energy: Option<i32>,
     pub(super) cannon: Option<i32>,
 }
@@ -65,10 +66,11 @@ fn load(text: &str) -> [Chapter; CHAPTERS] {
 
     for (index, chapter) in chapters.iter().enumerate() {
         log::info(&format!(
-            "triptych: {FILE}: chapter {}: deploy cost {}, enemy strength {}, energy {}, cannon recharge {}",
+            "triptych: {FILE}: chapter {}: deploy cost {}, enemy strength {}, enemy base {}, energy {}, cannon recharge {}",
             index + 1,
             shown(chapter.cost, "", "%"),
             shown(chapter.strength, "", "%"),
+            shown(chapter.base, "", "%"),
             shown(chapter.energy, "+", ""),
             shown(chapter.cannon, "+", " s"),
         ));
@@ -131,12 +133,13 @@ fn row(line: &str) -> Result<(usize, Chapter), String> {
     let chapter = Chapter {
         cost: cell(cells.next(), "deploy cost", &COST)?,
         strength: cell(cells.next(), "enemy strength", &ENEMIES)?,
+        base: cell(cells.next(), "enemy base health", &ENEMIES)?,
         energy: cell(cells.next(), "energy", &EXTRA)?,
         cannon: cell(cells.next(), "cannon recharge", &EXTRA)?,
     };
 
     if cells.any(|cell| !cell.is_empty()) {
-        return Err(format!("'{line}' has more than five columns"));
+        return Err(format!("'{line}' has more than six columns"));
     }
 
     Ok((index - 1, chapter))

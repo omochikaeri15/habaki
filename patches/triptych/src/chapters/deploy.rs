@@ -5,10 +5,11 @@ use std::{
 
 use proxy::{image, log};
 
-use super::{Hook, chapter, rules};
+use super::{Hook, chapter, health, rules};
 
 const STEP: i32 = 50;
 const BASE: i32 = 2;
+const STAGE_SETUP: usize = 3;
 
 type Writer = unsafe extern "C" fn(usize, usize) -> usize;
 
@@ -46,6 +47,9 @@ unsafe extern "C" fn wrapper<const INDEX: usize>(first: usize, second: usize) ->
 
     let result = unsafe { mem::transmute::<usize, Writer>(original)(first, second) };
     settle();
+    if INDEX == STAGE_SETUP {
+        health::settle();
+    }
     result
 }
 

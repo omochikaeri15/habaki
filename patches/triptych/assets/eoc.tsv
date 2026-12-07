@@ -1,4 +1,4 @@
-# chapter	cost	strength	energy	cannon
-1	100	100	0	0
-2	150	150	10	15
-3	200	400	20	30
+# chapter	cost	strength	base	energy	cannon
+1	100	100	100	0	0
+2	150	150	200	10	15
+3	200	400	300	20	30
