@@ -31,7 +31,7 @@ struct Unit {
 
 static RARITIES: OnceLock<Vec<i32>> = OnceLock::new();
 static SETS: OnceLock<Vec<Vec<u32>>> = OnceLock::new();
-static PICTURES: OnceLock<Vec<Option<u32>>> = OnceLock::new();
+static PICTURES: OnceLock<Vec<(u32, u32)>> = OnceLock::new();
 type Forms = Vec<(String, String)>;
 
 static UNITS: Mutex<Vec<(u32, Forms)>> = Mutex::new(Vec::new());
@@ -51,7 +51,7 @@ pub(crate) fn page(url: &str) -> Option<Page> {
     let rates = catalog::catalog().banners.iter().find(|banner| banner.set == set || banner.alternate == Some(set)).map(|banner| banner.rates);
     let units: Vec<Unit> = pool.iter().map(|&id| Unit { id, rarity: rarities.get(id as usize).copied().unwrap_or(-1), forms: forms(id, lang) }).collect();
 
-    let banner = PICTURES.get_or_init(load_pictures).get(set as usize).copied().flatten().unwrap_or(set);
+    let banner = PICTURES.get_or_init(load_pictures).iter().find(|(listed, _)| *listed == set).map_or(set, |&(_, picture)| picture);
 
     let what = format!("gacha page for set {set} built with {} units", units.len());
     Some(page::build(&what, |icons| render(kind, banner, rates, &units, icons)))
@@ -137,12 +137,18 @@ fn load_sets() -> Vec<Vec<u32>> {
     String::from_utf8_lossy(&bytes).lines().map(|line| line.split(',').map_while(|cell| cell.trim().parse::<i32>().ok()).take_while(|id| *id >= 0).map(|id| id as u32).collect()).collect()
 }
 
-fn load_pictures() -> Vec<Option<u32>> {
+fn load_pictures() -> Vec<(u32, u32)> {
     let Some(bytes) = packs::read(OPTION_TABLE) else {
         log::warn("offline: the gacha option table could not be read from the game; a set that shows another set's banner has none on its page");
         return Vec::new();
     };
-    String::from_utf8_lossy(&bytes).lines().skip(1).map(|line| line.split('\t').nth(PICTURE_COLUMN).and_then(|cell| cell.trim().parse().ok())).collect()
+    String::from_utf8_lossy(&bytes)
+        .lines()
+        .filter_map(|line| {
+            let cells: Vec<&str> = line.split('\t').map(str::trim).collect();
+            Some((cells.first()?.parse().ok()?, cells.get(PICTURE_COLUMN)?.parse().ok()?))
+        })
+        .collect()
 }
 
 fn forms(id: u32, lang: &str) -> Vec<(String, String)> {

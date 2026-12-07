@@ -16,7 +16,7 @@ A chapter opens its own copy of a stage file first and the shared one when it ha
 - Stages played from the shared files use the chapter's `strength`.
 
 ## eoc.tsv
-One line per chapter. Columns are tab-separated. Lines starting with `#` and empty lines are skipped. An unreadable line is skipped and logged. With two lines for a chapter, the later one counts.
+One line per chapter. Columns are tab-separated. Lines starting with `#` and empty lines are skipped. An unreadable line is skipped, logged and, with the offline patch, listed in a message at the main menu. With two lines for a chapter, the later one counts.
 
 `chapter` `cost` `strength` `energy` `cannon`
 

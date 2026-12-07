@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use proxy::{log, packs};
+use proxy::{log, packs, report};
 
 use super::calendar::{self, Now};
 
@@ -11,8 +11,9 @@ const DAY: i64 = 1440;
 const MIDNIGHT: u32 = 2400;
 const BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const PRIME: u64 = 0x0100_0000_01b3;
-const FEEDS: [&str; 6] = ["banner.tsv", "event.tsv", "mission.tsv", "bonus.tsv", "login.tsv", "boost.tsv"];
+const FEEDS: [&str; 7] = ["banner.tsv", "event.tsv", "mission.tsv", "bonus.tsv", "login.tsv", "boost.tsv", "news.tsv"];
 const RARE_SLOTS: u32 = 6;
+const DEFAULT: &str = "default";
 pub(crate) const STARTER_SLOTS: u8 = 0b1111;
 
 #[derive(Clone, Copy)]
@@ -56,16 +57,26 @@ pub(crate) struct Icon {
     pub(crate) choice: Option<Choice>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Drawing {
+    Plain,
+    Guaranteed,
+    StepUp,
+    GuaranteedLast(i64),
+}
+
 pub(crate) enum Content {
-    Banner { slot: usize, set: u32, rates: [u32; 5], text: String },
+    Banner { slot: usize, set: u32, rates: [u32; 5], text: String, draw: Drawing },
     Capsule { position: usize, set: u32, rates: [u32; 5] },
     NoGacha { text: String },
     Normal,
+    Default,
     Ids(Vec<u32>),
     Login(u32),
     Bonus { perk: Perk, maps: Vec<i32> },
     Special { slots: u8 },
     Gift { rewards: Vec<Reward>, title: String, body: String, icon: Option<Icon> },
+    News { title: String, body: String, shows: u32 },
 }
 
 #[derive(Clone, Copy)]
@@ -79,6 +90,7 @@ pub(crate) struct Entry {
     pub(crate) hours: Vec<Hours>,
     pub(crate) content: Content,
     pub(crate) key: u64,
+    pub(crate) line: usize,
 }
 
 pub(crate) struct Overrides {
@@ -92,10 +104,10 @@ pub(crate) struct Overrides {
 pub(crate) fn load() -> Overrides {
     Overrides {
         banners: read("banner.tsv", banner),
-        events: read("event.tsv", |cells| ids(cells.first()?).map(Content::Ids)),
+        events: read("event.tsv", listed),
         logins: read("login.tsv", login),
         bonuses: bonuses(),
-        missions: read("mission.tsv", |cells| ids(cells.first()?).map(Content::Ids)),
+        missions: read("mission.tsv", listed),
     }
 }
 
@@ -105,6 +117,10 @@ pub(crate) fn bonuses() -> Option<Vec<Entry>> {
 
 pub(crate) fn gifts() -> Option<Vec<Entry>> {
     read("gift.tsv", gift)
+}
+
+pub(crate) fn news() -> Option<Vec<Entry>> {
+    read("news.tsv", notice)
 }
 
 pub(crate) fn hash(state: u64, bytes: &[u8]) -> u64 {
@@ -123,24 +139,35 @@ pub(crate) fn fingerprint(identity: &[u8]) -> u64 {
 fn read(name: &str, content: fn(&[&str]) -> Option<Content>) -> Option<Vec<Entry>> {
     let text = String::from_utf8_lossy(&packs::read(name)?).into_owned();
     let entries: Vec<Entry> = text
+        .trim_start_matches('\u{feff}')
         .lines()
         .enumerate()
         .filter(|(_, line)| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
         .filter_map(|(number, line)| {
             let cells: Vec<&str> = line.split('\t').map(str::trim).collect();
-            let entry = cells.split_first_chunk::<2>().and_then(|([repeat, cell], rest)| {
-                let (when, hours) = timing(repeat, cell)?;
-                Some(Entry { when, hours, content: content(rest)?, key: hash(BASIS, line.trim().as_bytes()) })
-            });
-            if entry.is_none() {
-                log::warn(&format!("offline: {name} line {} was skipped: {line}", number + 1));
-            }
-            entry
+            parsed(&cells, content)
+                .map(|(when, hours, content)| Entry { when, hours, content, key: hash(BASIS, line.trim().as_bytes()), line: number + 1 })
+                .inspect_err(|reason| {
+                    log::warn(&format!("offline: {name} line {} was skipped: {line}", number + 1));
+                    report::skipped(name, number + 1, reason);
+                })
+                .ok()
         })
         .collect();
 
     log::info(&format!("offline: {name} found, {} of its lines are used", entries.len()));
     Some(entries)
+}
+
+fn parsed(cells: &[&str], content: fn(&[&str]) -> Option<Content>) -> Result<(When, Vec<Hours>, Content), &'static str> {
+    let ([repeat, cell], rest) = cells.split_first_chunk::<2>().ok_or("needs a repeat and a when column")?;
+    let (when, hours) = timing(repeat, cell).ok_or("its repeat or when could not be read")?;
+    let content = content(rest).ok_or("its columns after when could not be read")?;
+
+    if matches!(content, Content::Default) && !hours.is_empty() {
+        return Err("default takes no hours");
+    }
+    Ok((when, hours, content))
 }
 
 fn timing(repeat: &str, cell: &str) -> Option<(When, Vec<Hours>)> {
@@ -199,6 +226,13 @@ fn when(repeat: &str, range: &str) -> Option<When> {
     }
 }
 
+fn listed(cells: &[&str]) -> Option<Content> {
+    match *cells.first()? {
+        DEFAULT => Some(Content::Default),
+        cell => ids(cell).map(Content::Ids),
+    }
+}
+
 fn ids(cell: &str) -> Option<Vec<u32>> {
     cell.split(',').map(|id| id.trim().parse().ok()).collect()
 }
@@ -215,21 +249,40 @@ fn banner(cells: &[&str]) -> Option<Content> {
     match *cells.first()? {
         "none" => Some(Content::NoGacha { text: text(cells.get(1)) }),
         "normal" => Some(Content::Normal),
-        "banner" => Some(Content::Banner { slot: cells.get(1)?.parse().ok()?, set: cells.get(2)?.parse().ok()?, rates: rates(cells.get(3))?, text: text(cells.get(4)) }),
+        DEFAULT => Some(Content::Default),
+        "banner" => Some(Content::Banner { slot: cells.get(1)?.parse().ok()?, set: cells.get(2)?.parse().ok()?, rates: rates(cells.get(3))?, text: text(cells.get(4).filter(|cell| **cell != "-")), draw: drawing(cells.get(5))? }),
         "capsule" => Some(Content::Capsule { position: cells.get(1)?.parse().ok()?, set: cells.get(2)?.parse().ok()?, rates: rates(cells.get(3))? }),
         _ => None,
     }
 }
 
+fn drawing(cell: Option<&&str>) -> Option<Drawing> {
+    match cell.copied().unwrap_or("") {
+        "" | "-" | "plain" => Some(Drawing::Plain),
+        "guaranteed" => Some(Drawing::Guaranteed),
+        "stepup" => Some(Drawing::StepUp),
+        other => other.strip_prefix("guaranteed:")?.trim().parse().ok().filter(|days| *days > 0).map(Drawing::GuaranteedLast),
+    }
+}
+
 fn login(cells: &[&str]) -> Option<Content> {
-    let id = cells.first()?.parse().ok()?;
-    LOGINS.iter().any(|range| range.contains(&id)).then_some(Content::Login(id))
+    match *cells.first()? {
+        DEFAULT => Some(Content::Default),
+        cell => cell.parse().ok().filter(|id| LOGINS.iter().any(|range| range.contains(id))).map(Content::Login),
+    }
 }
 
 fn gift(cells: &[&str]) -> Option<Content> {
     let rewards = cells.first()?.split(',').map(|part| reward(part.trim())).collect::<Option<Vec<Reward>>>()?;
 
     Some(Content::Gift { rewards, title: text(cells.get(1)), body: text(cells.get(2)), icon: icon(cells.get(3)) })
+}
+
+fn notice(cells: &[&str]) -> Option<Content> {
+    let title = cells.first().filter(|cell| !cell.is_empty())?;
+    let shows = cells.get(2).filter(|cell| !cell.is_empty() && **cell != "-").map_or(Some(1), |cell| cell.parse::<u32>().ok().filter(|shows| i32::try_from(*shows).is_ok()))?;
+
+    Some(Content::News { title: (*title).to_owned(), body: text(cells.get(1).filter(|cell| **cell != "-")), shows })
 }
 
 fn icon(cell: Option<&&str>) -> Option<Icon> {
@@ -266,6 +319,7 @@ fn slots(cell: Option<&&str>) -> Option<u8> {
 fn bonus(cells: &[&str]) -> Option<Content> {
     let perk = match *cells.first()? {
         "special" => return slots(cells.get(1)).map(|slots| Content::Special { slots }),
+        DEFAULT => return Some(Content::Default),
         "meownesday" => Perk::Meownesday,
         "energy" => Perk::Energy,
         "xp" => Perk::Xp,

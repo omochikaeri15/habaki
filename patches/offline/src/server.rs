@@ -6,11 +6,9 @@ use std::{
 use proxy::log;
 
 use super::{
-    boost::{self, Boost},
-    calendar,
+    boost, calendar,
     club::{self, Membership},
-    gifts, overrides,
-    schedule::{self, Boosts},
+    gifts, news, overrides, schedule,
 };
 
 const ASSETS: &str = "nyanko-assets.ponosgames.com";
@@ -134,16 +132,15 @@ fn events(path: &str) -> Answer {
 
     match file {
         "sale.tsv" | "gatya.tsv" => {
-            let files = schedule::generate(calendar::now(), &overrides::load());
+            let files = schedule::generate(calendar::now(), &overrides::load(), boost::schedule());
             let body = if file == "sale.tsv" { files.sale } else { files.gatya };
             Answer::Reply { code: 200, kind: TSV, headers: Vec::new(), body: body.into_bytes() }
         }
         "item.tsv" => {
-            let boosts = Boosts { ticket: boost::on(Boost::Ticket), club: boost::on(Boost::Club) };
-            Answer::Reply { code: 200, kind: TSV, headers: Vec::new(), body: schedule::items(calendar::now(), &overrides::load(), boosts).into_bytes() }
+            Answer::Reply { code: 200, kind: TSV, headers: Vec::new(), body: schedule::items(calendar::now(), &overrides::load(), boost::schedule()).into_bytes() }
         }
         "control.json" => json(200, &format!(r#"{{"timestamp":{}}}"#, generation())),
-        "event.json" => json(200, NO_NOTICES),
+        "event.json" => json(200, news::notices().as_deref().unwrap_or(NO_NOTICES)),
         _ if file.starts_with("adcontrol") => json(200, r#"{"ad_control":[]}"#),
         _ => Answer::Fail,
     }

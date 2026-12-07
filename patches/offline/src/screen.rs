@@ -10,6 +10,8 @@ const LAST_STEP: i32 = 8;
 const FADED: i32 = 10;
 const RARE: i32 = 0;
 const GACHA_OFF: i32 = 4;
+const MENU: i32 = 100;
+const TITLE: i32 = 0;
 const WORD: usize = size_of::<usize>();
 const NODE_KEY: usize = 4 * WORD;
 const NODE_BEGIN: usize = NODE_KEY + WORD;
@@ -31,6 +33,10 @@ pub(crate) struct Layout {
     pub(crate) dialogs: usize,
     pub(crate) items: usize,
     banner_on: usize,
+    scene: usize,
+    menu: usize,
+    phase: usize,
+    covers: [usize; 3],
 }
 
 struct Addresses {
@@ -39,9 +45,9 @@ struct Addresses {
     layout: Layout,
 }
 
-const LP64: Layout = Layout { page: 0x3108, busy: 0x310c, requested: 0x3110, state: 0x39_6e74, dim: 0x39_6e78, fade: 0x39_6e7c, options: 0x22d0, gacha_state: 0x33_6044, loaded: 0x3c_3ee1, special: 0x39_7594, ads: 0x21b8, club: 0x1f90, dialogs: 0x2e10, items: 0x39_22a0, banner_on: 0x6c };
-const ARMV7: Layout = Layout { page: 0x2058, busy: 0x205c, requested: 0x2060, state: 0x32_92fc, dim: 0x32_9300, fade: 0x32_9304, options: 0x16cc, gacha_state: 0x2c_8b0c, loaded: 0x35_4c4d, special: 0x32_994c, ads: 0x1640, club: 0x14a0, dialogs: 0x1ea0, items: 0x32_4728, banner_on: 0x48 };
-const X86: Layout = Layout { page: 0x2000, busy: 0x2004, requested: 0x2008, state: 0x32_9288, dim: 0x32_928c, fade: 0x32_9290, options: 0x167c, gacha_state: 0x2c_8a9c, loaded: 0x35_4bcd, special: 0x32_98d8, ads: 0x15f0, club: 0x1454, dialogs: 0x1e50, items: 0x32_46b4, banner_on: 0x48 };
+const LP64: Layout = Layout { page: 0x3108, busy: 0x310c, requested: 0x3110, state: 0x39_6e74, dim: 0x39_6e78, fade: 0x39_6e7c, options: 0x22d0, gacha_state: 0x33_6044, loaded: 0x3c_3ee1, special: 0x39_7594, ads: 0x21b8, club: 0x1f90, dialogs: 0x2e10, items: 0x39_22a0, banner_on: 0x6c, scene: 0x3200, menu: 0x32_fd2c, phase: 0x32_fd34, covers: [0x33_1ccc, 0x33_2cf0, 0x40_a0ec] };
+const ARMV7: Layout = Layout { page: 0x2058, busy: 0x205c, requested: 0x2060, state: 0x32_92fc, dim: 0x32_9300, fade: 0x32_9304, options: 0x16cc, gacha_state: 0x2c_8b0c, loaded: 0x35_4c4d, special: 0x32_994c, ads: 0x1640, club: 0x14a0, dialogs: 0x1ea0, items: 0x32_4728, banner_on: 0x48, scene: 0x2140, menu: 0x2c_2fdc, phase: 0x2c_2fe4, covers: [0x2c_4f7c, 0x2c_5fa0, 0x37_b9ac] };
+const X86: Layout = Layout { page: 0x2000, busy: 0x2004, requested: 0x2008, state: 0x32_9288, dim: 0x32_928c, fade: 0x32_9290, options: 0x167c, gacha_state: 0x2c_8a9c, loaded: 0x35_4bcd, special: 0x32_98d8, ads: 0x15f0, club: 0x1454, dialogs: 0x1e50, items: 0x32_46b4, banner_on: 0x48, scene: 0x20e8, menu: 0x2c_2f70, phase: 0x2c_2f78, covers: [0x2c_4f10, 0x2c_5f34, 0x37_b92c] };
 
 const TABLE: &[Addresses] = &[
     Addresses { build: "11b681f0f4ade956a112e09769917aed4d6c2b0e", app: 0xc4_1340, layout: LP64 },
@@ -106,6 +112,24 @@ pub(crate) fn take_request(pages: &[i32]) -> Option<i32> {
 
 pub(crate) fn gacha_off() -> Option<bool> {
     APP.get().map(|&(app, at)| read(app, at.gacha_state) == GACHA_OFF)
+}
+
+pub(crate) fn idle() -> bool {
+    let Some(&(app, at)) = APP.get() else {
+        return false;
+    };
+    let dialog = |index: usize| unsafe { ((app + at.dialogs + index * WORD) as *const usize).read() };
+
+    read(app, at.scene) == MENU
+        && read(app, at.menu) == TITLE
+        && read(app, at.phase) > 0
+        && at.covers.iter().all(|cover| unsafe { ((app + cover) as *const u8).read() } == 0)
+        && dialog(0) == dialog(1)
+        && dialog(3) == dialog(4)
+        && read(app, at.busy) == 0
+        && !requested(app, at)
+        && !pending(app, at)
+        && webview::idle()
 }
 
 pub(crate) fn hasten() {

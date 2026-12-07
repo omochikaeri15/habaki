@@ -3,7 +3,7 @@ use std::{
     sync::{Mutex, OnceLock, PoisonError},
 };
 
-use proxy::{log, packs, save::Entry};
+use proxy::{log, packs, report, save::Entry};
 
 use super::{
     calendar::{self, EPOCH, Now, SWITCH},
@@ -13,6 +13,7 @@ use super::{
 };
 
 const DAY: i64 = 1440;
+const FILE: &str = "gift.tsv";
 const UNITS: &str = "unitbuy.csv";
 const ORBS: &str = "equipmentlist.json";
 const ITEM: u32 = 0;
@@ -149,7 +150,7 @@ fn items(entry: &overrides::Entry) -> Option<Vec<(u32, u32, u32)>> {
         return None;
     };
 
-    rewards.iter().map(item).collect()
+    rewards.iter().map(|reward| item(reward, entry.line)).collect()
 }
 
 fn picture(entry: &overrides::Entry) -> Option<i32> {
@@ -177,7 +178,7 @@ fn picture(entry: &overrides::Entry) -> Option<i32> {
     mailbox::usual()
 }
 
-fn item(reward: &Reward) -> Option<(u32, u32, u32)> {
+fn item(reward: &Reward, line: usize) -> Option<(u32, u32, u32)> {
     let found = resolve(reward);
 
     if found.is_none() {
@@ -188,6 +189,7 @@ fn item(reward: &Reward) -> Option<(u32, u32, u32)> {
             Prize::Orb => "orb",
         };
         log::warn(&format!("offline: gift.tsv gives {kind} {}, which this game does not have; that gift is left out", reward.id));
+        report::skipped(FILE, line, &format!("the game has no {kind} {}", reward.id));
     }
     found
 }

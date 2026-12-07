@@ -61,7 +61,11 @@ fn offer() -> Option<i64> {
 
     if let Some(planned) = planned() {
         let day = calendar::game_day(now);
-        return planned.iter().filter_map(|entry| identity(entry, now, day)).min();
+        let listed = planned.iter().filter(|entry| matches!(entry.content, Content::Special { .. })).filter_map(|entry| identity(entry, now, day)).min();
+        let default = planned.iter().any(|entry| matches!(entry.content, Content::Default) && entry.when.run(day).is_some());
+        if listed.is_some() || !default {
+            return listed;
+        }
     }
 
     let week = now.day.div_euclid(WEEK);
@@ -78,7 +82,7 @@ fn planned() -> Option<&'static [overrides::Entry]> {
         return Some(planned.as_slice());
     }
 
-    let planned = overrides::bonuses()?.into_iter().filter(|entry| matches!(entry.content, Content::Special { .. })).collect();
+    let planned = overrides::bonuses()?.into_iter().filter(|entry| matches!(entry.content, Content::Special { .. } | Content::Default)).collect();
     Some(PLANNED.get_or_init(|| planned).as_slice())
 }
 

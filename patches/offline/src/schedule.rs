@@ -9,7 +9,7 @@ use super::{
     LANGUAGES,
     calendar::{self, EPOCH, Now, SWITCH},
     catalog::{Bundle, Catalog, Kind, Window, catalog},
-    overrides::{Content, Entry, Hours, Overrides, Perk, STARTER_SLOTS, When},
+    overrides::{Content, Drawing, Entry, Hours, Overrides, Perk, STARTER_SLOTS, When},
     random::Stream,
 };
 
@@ -61,10 +61,14 @@ const RETURN_TRANSLATIONS: [(Language, &str, &str); 5] = [
     (Language::Es, "De regreso: bonus de lealtad", "¡Un regalito para los que repiten!<br>Visita el mapa de Etapas de Leyenda."),
     (Language::Th, "โบนัสล็อกอินคัมแบ็ก!", "ของขวัญพิเศษต้อนรับผู้ที่กลับมาเล่นใหม่!<br>ลองไปดูแผนที่ด่านตำนานดูสิ!"),
 ];
-const GIFTS: [Gift; 7] = [
+const MEOW_MEOW: [Gift; 2] = [
     Gift { event: 2382, days: Days::Monthly(MEOW_MEOW_DAY), item: RARE_TICKET, amount: 1, title: "Meow Meow Day", text: "A free Rare Ticket every 22nd", progress: PROGRESS, bound: None, translations: &[] },
     Gift { event: 2383, days: Days::Monthly(MEOW_MEOW_DAY), item: LEADERSHIP, amount: 1, title: "Meow Meow Day", text: "A free Leadership every 22nd", progress: PROGRESS, bound: None, translations: &[] },
+];
+const WEDNESDAY_GIFT: [Gift; 1] = [
     Gift { event: 2502, days: Days::Weekly(1 << WEDNESDAY), item: LEADERSHIP, amount: 1, title: "Meow-nesday Gift", text: "A free Leadership every Wednesday", progress: (1, 0), bound: None, translations: &[] },
+];
+const COMEBACK: [Gift; 4] = [
     Gift { event: 51_177, days: Days::Every, item: 949, amount: 0, title: "Comeback Stamps!", text: "Long time no see! Enjoy special gifts each day<br>as a thank you reward for coming back!", progress: PROGRESS, bound: None, translations: &COMEBACK_TRANSLATIONS },
     Gift { event: 52_198, days: Days::Every, item: 35_030, amount: 0, title: "Comeback Log-In Bonus!", text: "A special gift for returners!<br>Check out the Legend Stages map!", progress: (100, 0), bound: Some((1100, 2)), translations: &RETURN_TRANSLATIONS },
     Gift { event: 52_199, days: Days::Every, item: 35_031, amount: 0, title: "Comeback Log-In Bonus!", text: "A special gift for returners!<br>Check out the Legend Stages map!", progress: (1100, 0), bound: Some((1300, 2)), translations: &RETURN_TRANSLATIONS },
@@ -138,6 +142,9 @@ const PERK_ODDS: usize = 14;
 const XP_LENGTHS: [i64; 3] = [3, 4, 5];
 const PERK_LENGTHS: [i64; 3] = [2, 3, 4];
 const HALF_XP: i32 = 52;
+const CLUB_SALE: &str = "106";
+pub(crate) const COLLAB_SWITCH: &str = "collab:";
+pub(crate) const SEASON_SWITCH: &str = "season:";
 const HALF_ENERGY: i32 = 112;
 const TREASURE: i32 = 102;
 const WEDNESDAY: i64 = 3;
@@ -165,9 +172,31 @@ pub(crate) struct Files {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Boosts {
+pub(crate) struct Boosts<'a> {
     pub(crate) ticket: bool,
     pub(crate) club: bool,
+    pub(crate) collabs: bool,
+    pub(crate) fests: bool,
+    pub(crate) meow_meow: bool,
+    pub(crate) wednesday: bool,
+    pub(crate) comeback: bool,
+    pub(crate) off: &'a [String],
+}
+
+impl Boosts<'_> {
+    pub(crate) const ALL: Boosts<'static> = Boosts { ticket: true, club: true, collabs: true, fests: true, meow_meow: true, wednesday: true, comeback: true, off: &[] };
+
+    fn collab(&self, name: &str) -> bool {
+        self.collabs && !self.listed(COLLAB_SWITCH, name)
+    }
+
+    fn season(&self, name: &str) -> bool {
+        !self.listed(SEASON_SWITCH, name)
+    }
+
+    fn listed(&self, kind: &str, name: &str) -> bool {
+        self.off.iter().any(|entry| entry.strip_prefix(kind) == Some(name))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -275,6 +304,15 @@ impl Draw {
         }
     }
 
+    fn chosen(drawing: Drawing, run: Run) -> Self {
+        match drawing {
+            Drawing::Plain => Self::Plain,
+            Drawing::Guaranteed => Self::Guaranteed,
+            Drawing::StepUp => Self::StepUp,
+            Drawing::GuaranteedLast(days) => Self::GuaranteedFrom((run.end - days).max(run.start)),
+        }
+    }
+
     fn flags(self) -> u32 {
         match self {
             Self::Plain | Self::GuaranteedFrom(_) => PLAIN_FLAGS,
@@ -292,13 +330,21 @@ struct Shown {
     draw: Draw,
 }
 
-pub(crate) fn generate(local: Now, overrides: &Overrides) -> Files {
+pub(crate) fn generate(local: Now, overrides: &Overrides, boosts: Boosts) -> Files {
     let now = game_day(local);
     let catalog = catalog();
-    let collabs = collabs(catalog, now, overrides);
-    let spans = season_spans(catalog);
+    let collabs = collabs(catalog, (now, local), overrides, boosts);
+    let spans = season_spans(catalog, boosts);
 
-    Files { sale: sale(catalog, (now, local), &collabs, &spans, overrides), gatya: gatya(catalog, (now, local), &collabs, &spans, overrides) }
+    Files { sale: sale(catalog, (now, local), &collabs, &spans, overrides), gatya: gatya(catalog, (now, local), &collabs, &spans, (overrides, boosts.fests)) }
+}
+
+pub(crate) fn collab_known(name: &str) -> bool {
+    collab_names(catalog()).contains(&name)
+}
+
+pub(crate) fn season_known(name: &str) -> bool {
+    season_spans(catalog(), Boosts::ALL).holds(name)
 }
 
 pub(crate) fn items(local: Now, overrides: &Overrides, boosts: Boosts) -> String {
@@ -307,13 +353,16 @@ pub(crate) fn items(local: Now, overrides: &Overrides, boosts: Boosts) -> String
     let always = Window { start: FIRST, start_time: 0, end: now.day + ENDLESS, end_time: 0 };
     let mut rows = String::new();
 
-    let fixed = [boosts.ticket.then_some(&TICKET), boosts.club.then_some(&CLUB)];
-    for gift in fixed.into_iter().flatten().chain(&GIFTS) {
+    let daily = boosts.ticket.then_some(&TICKET).into_iter().chain(boosts.club.then_some(&CLUB));
+    let monthly = MEOW_MEOW.iter().filter(|_| boosts.meow_meow);
+    let weekly = WEDNESDAY_GIFT.iter().filter(|_| boosts.wednesday);
+    let returning = COMEBACK.iter().filter(|_| boosts.comeback);
+    for gift in daily.chain(monthly).chain(weekly).chain(returning) {
         item_row(&mut rows, always, gift);
     }
 
     let seasons = season_rows();
-    for (id, timed) in logins(catalog, (now, local), &collabs(catalog, now, overrides), (&season_spans(catalog), &seasons), overrides) {
+    for (id, timed) in logins(catalog, (now, local), &collabs(catalog, (now, local), overrides, boosts), (&season_spans(catalog, boosts), &seasons), overrides) {
         let title = login_title(catalog, &seasons, id);
         let days = timed.clock.map_or(Days::Every, Days::Clock);
         item_row(&mut rows, timed.header(), &Gift { event: LOGIN_EVENTS + id, days, item: id, amount: 0, title: &title, text: STAMPS_TEXT, progress: PROGRESS, bound: None, translations: &[] });
@@ -326,41 +375,45 @@ fn game_day(now: Now) -> Now {
     Now { day: calendar::game_day(now), ..now }
 }
 
-fn collabs(catalog: &Catalog, now: Now, overrides: &Overrides) -> Vec<CollabRun> {
-    if overrides.banners.is_some() || overrides.events.is_some() { Vec::new() } else { collab_runs(&collab_names(catalog), now.day + LOOKAHEAD) }
+fn collabs(catalog: &Catalog, (now, local): (Now, Now), overrides: &Overrides, boosts: Boosts) -> Vec<CollabRun> {
+    if !kept(overrides.banners.as_deref(), local) || !kept(overrides.events.as_deref(), local) || !boosts.collabs {
+        return Vec::new();
+    }
+
+    let names: Vec<&'static str> = collab_names(catalog).into_iter().filter(|name| boosts.collab(name)).collect();
+    collab_runs(&names, now.day + LOOKAHEAD)
 }
 
 fn logins<'a>(catalog: &Catalog, (now, local): (Now, Now), collabs: &[CollabRun], (spans, seasons): (&Spans, &[SeasonRow]), file: &'a Overrides) -> Vec<(u32, Timed<'a>)> {
     let collab = collab_at(collabs, now.day);
     let mut running: Vec<(u32, Timed)> = Vec::new();
 
-    match &file.logins {
-        Some(entries) => {
-            for (content, timed) in active(entries, local) {
-                if let Content::Login(id) = content
-                    && !running.iter().any(|(taken, _)| taken == id)
-                {
-                    running.push((*id, timed));
-                }
+    for (content, timed) in active(file.logins.as_deref().unwrap_or(&[]), local) {
+        if let Content::Login(id) = content
+            && !running.iter().any(|(taken, _)| taken == id)
+        {
+            running.push((*id, timed));
+        }
+    }
+
+    if kept(file.logins.as_deref(), local) {
+        for login in &catalog.logins {
+            let run = match login.kind {
+                Kind::Season(name) => spans.run(name, now.day),
+                Kind::Collab(name) => collab.filter(|active| active.name == name).map(|active| active.run),
+                _ => None,
+            };
+            if let Some(run) = run
+                && !running.iter().any(|(taken, _)| *taken == login.id)
+            {
+                running.push((login.id, Timed { run, clock: None }));
             }
         }
-        None => {
-            for login in &catalog.logins {
-                let run = match login.kind {
-                    Kind::Season(name) => spans.run(name, now.day),
-                    Kind::Collab(name) => collab.filter(|active| active.name == name).map(|active| active.run),
-                    _ => None,
-                };
-                if let Some(run) = run {
-                    running.push((login.id, Timed { run, clock: None }));
-                }
-            }
-            for row in seasons {
-                if let Some(run) = row.run(spans, now.day) {
-                    for &id in &row.logins {
-                        if !running.iter().any(|(taken, _)| *taken == id) {
-                            running.push((id, Timed { run, clock: None }));
-                        }
+        for row in seasons {
+            if let Some(run) = row.run(spans, now.day) {
+                for &id in &row.logins {
+                    if !running.iter().any(|(taken, _)| *taken == id) {
+                        running.push((id, Timed { run, clock: None }));
                     }
                 }
             }
@@ -406,10 +459,22 @@ fn active(entries: &[Entry], local: Now) -> impl Iterator<Item = (&Content, Time
     })
 }
 
+fn kept(area: Option<&[Entry]>, local: Now) -> bool {
+    area.is_none_or(|entries| active(entries, local).any(|(content, _)| matches!(content, Content::Default)))
+}
+
+fn listed(rows: &mut String, area: Option<&[Entry]>, local: Now) {
+    for (content, timed) in active(area.unwrap_or(&[]), local) {
+        if let Content::Ids(list) = content {
+            dated(rows, timed.header(), &timed_ids(timed.clock, list));
+        }
+    }
+}
+
 fn file_slots(local: Now, entries: &[Entry]) -> Vec<(usize, Shown, &str, Option<Clock<'_>>)> {
     active(entries, local)
         .filter_map(|(content, timed)| match content {
-            Content::Banner { slot, set, rates, text } => Some((*slot, Shown { set: *set, rates: *rates, run: timed.run, draw: Draw::Plain }, text.as_str(), timed.clock)),
+            Content::Banner { slot, set, rates, text, draw } => Some((*slot, Shown { set: *set, rates: *rates, run: timed.run, draw: Draw::chosen(*draw, timed.run) }, text.as_str(), timed.clock)),
             _ => None,
         })
         .collect()
@@ -472,7 +537,7 @@ fn collab_at(collabs: &[CollabRun], day: i64) -> Option<&CollabRun> {
     collabs.iter().find(|collab| collab.run.start <= day && day < collab.run.end)
 }
 
-fn season_spans(catalog: &Catalog) -> Spans {
+fn season_spans(catalog: &Catalog, boosts: Boosts) -> Spans {
     let mut spans: Vec<(&'static str, u32, u32)> = Vec::new();
 
     for bundle in &catalog.bundles {
@@ -492,10 +557,15 @@ fn season_spans(catalog: &Catalog) -> Spans {
 
     let defaults: Vec<(&'static str, u32, u32)> = SEASONS.iter().filter(|(name, _, _)| !spans.iter().any(|(season, _, _)| season == name)).copied().collect();
     spans.extend(defaults);
+    spans.retain(|(name, _, _)| boosts.season(name));
     Spans(spans)
 }
 
 impl Spans {
+    fn holds(&self, name: &str) -> bool {
+        self.0.iter().any(|(season, _, _)| *season == name)
+    }
+
     fn run(&self, name: &str, day: i64) -> Option<Run> {
         let &(_, start, end) = self.0.iter().find(|(season, _, _)| *season == name)?;
         yearly(start, end, day)
@@ -532,11 +602,11 @@ struct SeasonRow {
 
 impl SeasonRow {
     fn run(&self, spans: &Spans, day: i64) -> Option<Run> {
-        self.part.map_or_else(|| spans.run(self.name, day), |(start, end)| yearly(start, end, day))
+        self.part.filter(|_| spans.holds(self.name)).map_or_else(|| spans.run(self.name, day), |(start, end)| yearly(start, end, day))
     }
 
     fn runs(&self, spans: &Spans, view: Run) -> Vec<Run> {
-        self.part.map_or_else(|| spans.runs(self.name, view), |(start, end)| yearly_runs(start, end, view))
+        self.part.filter(|_| spans.holds(self.name)).map_or_else(|| spans.runs(self.name, view), |(start, end)| yearly_runs(start, end, view))
     }
 }
 
@@ -599,7 +669,7 @@ fn overrides(catalog: &Catalog, collabs: &[CollabRun], spans: &Spans, day: i64) 
     shown
 }
 
-fn slots(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans) -> Vec<Shown> {
+fn slots(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans, fests: bool) -> Vec<Shown> {
     let banners = &catalog.banners;
     let mut stream = Stream::new("banner");
     let mut events = Stream::new("banner event");
@@ -619,7 +689,7 @@ fn slots(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans) -> V
             }
             if running[slot].is_none_or(|(_, shown)| shown.run.end <= day) && day <= now.day {
                 let busy: Vec<usize> = running.iter().flatten().map(|(index, _)| *index).collect();
-                let index = pick(catalog, &mut stream, day, &last_seen, &busy);
+                let index = pick(catalog, &mut stream, day, &last_seen, (&busy, fests));
                 let banner = &banners[index];
                 let length = if banner.kind == Kind::Base { BASE_DAYS } else { SPECIAL_DAYS };
                 let set = match banner.alternate {
@@ -656,12 +726,13 @@ fn slots(catalog: &Catalog, now: Now, collabs: &[CollabRun], spans: &Spans) -> V
     today.into_iter().map(|(shown, _)| shown).collect()
 }
 
-fn pick(catalog: &Catalog, stream: &mut Stream, day: i64, last_seen: &[i64], busy: &[usize]) -> usize {
+fn pick(catalog: &Catalog, stream: &mut Stream, day: i64, last_seen: &[i64], (busy, fests): (&[usize], bool)) -> usize {
     let roll = stream.below(100);
     let wanted = match roll {
         0..85 => Kind::Base,
         85..95 => Kind::Event,
-        _ => Kind::Fest,
+        _ if fests => Kind::Fest,
+        _ => Kind::Base,
     };
     let candidates = |kind: Kind| -> Vec<usize> { (0..catalog.banners.len()).filter(|index| catalog.banners[*index].kind == kind && !busy.contains(index)).collect() };
     let mut pool = candidates(wanted);
@@ -680,19 +751,20 @@ fn pick(catalog: &Catalog, stream: &mut Stream, day: i64, last_seen: &[i64], bus
     }
 }
 
-fn gatya(catalog: &Catalog, (now, local): (Now, Now), collabs: &[CollabRun], spans: &Spans, file: &Overrides) -> String {
+fn gatya(catalog: &Catalog, (now, local): (Now, Now), collabs: &[CollabRun], spans: &Spans, (file, fests): (&Overrides, bool)) -> String {
     let mut rows = String::new();
+    let entries = file.banners.as_deref().unwrap_or(&[]);
+    let default = kept(file.banners.as_deref(), local);
 
-    let normal: Vec<Timed> = match &file.banners {
-        Some(entries) => {
-            let running: Vec<Timed> = active(entries, local).filter(|(content, _)| matches!(content, Content::Normal)).map(|(_, timed)| timed).collect();
-            let longest = running.iter().filter(|timed| timed.clock.is_none()).max_by_key(|timed| timed.run.end).copied();
-            longest.into_iter().chain(running.iter().filter(|timed| timed.clock.is_some()).copied()).collect()
-        }
-        None => Vec::new(),
+    let normal: Vec<Timed> = if default {
+        Vec::new()
+    } else {
+        let running: Vec<Timed> = active(entries, local).filter(|(content, _)| matches!(content, Content::Normal)).map(|(_, timed)| timed).collect();
+        let longest = running.iter().filter(|timed| timed.clock.is_none()).max_by_key(|timed| timed.run.end).copied();
+        longest.into_iter().chain(running.iter().filter(|timed| timed.clock.is_some()).copied()).collect()
     };
     let starters = starter_slots(file);
-    for tail in catalog.gatya.iter().filter(|tail| file.banners.is_none() || starter_special(tail)) {
+    for tail in catalog.gatya.iter().filter(|tail| default || starter_special(tail)) {
         let shaped = starter_special(tail).then(|| starter_row(tail, starters)).flatten();
         dated(&mut rows, Window { start: FIRST, start_time: 0, end: now.day + ENDLESS, end_time: SWITCH }, shaped.as_deref().unwrap_or(tail));
     }
@@ -702,44 +774,38 @@ fn gatya(catalog: &Catalog, (now, local): (Now, Now), collabs: &[CollabRun], spa
         }
     }
 
-    if file.banners.is_none() {
+    if default {
         let forever = Run { start: FIRST, end: now.day + ENDLESS };
         for banner in catalog.banners.iter().filter(|banner| banner.kind == Kind::Permanent) {
             let slot = if banner.rates[4] > 0 { LEGEND_SLOT } else { PLATINUM_SLOT };
             gatya_row(&mut rows, Row { kind: RARE, slot, shown: Shown { set: banner.set, rates: banner.rates, run: forever, draw: Draw::Plain }, price: 0, version: VERSION, message: "", clock: None });
         }
+        for (slot, shown) in slots(catalog, now, collabs, spans, fests).into_iter().enumerate() {
+            gatya_row(&mut rows, Row { kind: RARE, slot, shown, price: PRICE, version: VERSION, message: "", clock: None });
+        }
     }
 
-    let running = match &file.banners {
-        Some(entries) => file_slots(local, entries),
-        None => slots(catalog, now, collabs, spans).into_iter().enumerate().map(|(slot, shown)| (slot, shown, "", None)).collect(),
-    };
-    for (slot, shown, message, clock) in running {
+    for (slot, shown, message, clock) in file_slots(local, entries) {
         gatya_row(&mut rows, Row { kind: RARE, slot, shown, price: PRICE, version: VERSION, message, clock });
     }
 
-    if let Some(entries) = &file.banners {
-        for (content, Timed { run, clock }) in active(entries, local) {
-            match content {
-                Content::NoGacha { text } => gatya_row(&mut rows, Row { kind: RARE, slot: 0, shown: Shown { set: 0, rates: [0, 10_000, 0, 0, 0], run, draw: Draw::Plain }, price: PRICE, version: GATE, message: if text.is_empty() { NO_GACHA } else { text }, clock }),
-                Content::Capsule { position, set, rates } => gatya_row(&mut rows, Row { kind: CAPSULE, slot: *position, shown: Shown { set: *set, rates: *rates, run, draw: Draw::Plain }, price: 0, version: VERSION, message: "", clock }),
-                _ => {}
-            }
+    for (content, Timed { run, clock }) in active(entries, local) {
+        match content {
+            Content::NoGacha { text } => gatya_row(&mut rows, Row { kind: RARE, slot: 0, shown: Shown { set: 0, rates: [0, 10_000, 0, 0, 0], run, draw: Draw::Plain }, price: PRICE, version: GATE, message: if text.is_empty() { NO_GACHA } else { text }, clock }),
+            Content::Capsule { position, set, rates } => gatya_row(&mut rows, Row { kind: CAPSULE, slot: *position, shown: Shown { set: *set, rates: *rates, run, draw: Draw::Plain }, price: 0, version: VERSION, message: "", clock }),
+            _ => {}
         }
     }
 
     let collab = collab_at(collabs, now.day);
-    let mut position = file
-        .banners
-        .iter()
-        .flat_map(|entries| active(entries, local))
+    let mut position = active(entries, local)
         .filter_map(|(content, _)| match content {
             Content::Capsule { position, .. } => Some(position + 1),
             _ => None,
         })
         .max()
         .unwrap_or(0);
-    for capsule in catalog.capsules.iter().filter(|_| file.banners.is_none()) {
+    for capsule in catalog.capsules.iter().filter(|_| default) {
         let run = match capsule.kind {
             Kind::Season(name) => spans.run(name, now.day),
             Kind::Collab(name) => collab.filter(|active| active.name == name).map(|active| active.run),
@@ -792,11 +858,12 @@ fn sale(catalog: &Catalog, (now, local): (Now, Now), collabs: &[CollabRun], span
     let view = Run { start: now.day - 1, end: now.day + HORIZON };
     let mut rows = String::new();
 
-    if file.events.is_none() {
-        for tail in &catalog.recurring {
-            let _ = writeln!(rows, "20200101\t0\t{endless}\t{SWITCH}\t{tail}");
-        }
+    let events = kept(file.events.as_deref(), local);
+    for tail in catalog.recurring.iter().filter(|tail| events || tail.rsplit('\t').next() == Some(CLUB_SALE)) {
+        let _ = writeln!(rows, "20200101\t0\t{endless}\t{SWITCH}\t{tail}");
+    }
 
+    if events {
         for bundle in &catalog.bundles {
             for window in occurrences(bundle, spans, view) {
                 dated(&mut rows, window, bundle.tail);
@@ -808,56 +875,34 @@ fn sale(catalog: &Catalog, (now, local): (Now, Now), collabs: &[CollabRun], span
                 dated(&mut rows, span(run), &ids(&row.ids));
             }
         }
-    }
 
-    match &file.events {
-        Some(entries) => {
-            for (content, timed) in active(entries, local) {
-                if let Content::Ids(list) = content {
-                    dated(&mut rows, timed.header(), &timed_ids(timed.clock, list));
-                }
-            }
-        }
-        None => {
-            for (window, tail) in random_events(catalog, view) {
-                dated(&mut rows, window, tail);
-            }
+        for (window, tail) in random_events(catalog, view) {
+            dated(&mut rows, window, tail);
         }
     }
+    listed(&mut rows, file.events.as_deref(), local);
 
-    match &file.missions {
-        Some(entries) => {
-            for (content, timed) in active(entries, local) {
-                if let Content::Ids(list) = content {
-                    dated(&mut rows, timed.header(), &timed_ids(timed.clock, list));
-                }
-            }
+    if kept(file.missions.as_deref(), local) {
+        for tail in &catalog.missions {
+            let _ = writeln!(rows, "20200101\t0\t{endless}\t{SWITCH}\t{tail}");
         }
-        None => {
-            for tail in &catalog.missions {
-                let _ = writeln!(rows, "20200101\t0\t{endless}\t{SWITCH}\t{tail}");
-            }
-            for (window, tail) in random_missions(catalog, view) {
-                dated(&mut rows, window, tail);
-            }
+        for (window, tail) in random_missions(catalog, view) {
+            dated(&mut rows, window, tail);
         }
     }
+    listed(&mut rows, file.missions.as_deref(), local);
 
-    match &file.bonuses {
-        Some(entries) => {
-            for (content, timed) in active(entries, local) {
-                if let Content::Bonus { perk, maps } = content {
-                    perk_rows(&mut rows, catalog, (timed.header(), timed.clock), *perk, maps);
-                }
-            }
+    if kept(file.bonuses.as_deref(), local) {
+        for day in (view.start..view.end).filter(|day| (day + 4).rem_euclid(7) == WEDNESDAY) {
+            perk_rows(&mut rows, catalog, (span(Run { start: day, end: day + 1 }), None), Perk::Meownesday, &[]);
         }
-        None => {
-            for day in (view.start..view.end).filter(|day| (day + 4).rem_euclid(7) == WEDNESDAY) {
-                perk_rows(&mut rows, catalog, (span(Run { start: day, end: day + 1 }), None), Perk::Meownesday, &[]);
-            }
-            for (window, perk) in random_perks(view) {
-                perk_rows(&mut rows, catalog, (window, None), perk, &[]);
-            }
+        for (window, perk) in random_perks(view) {
+            perk_rows(&mut rows, catalog, (window, None), perk, &[]);
+        }
+    }
+    for (content, timed) in active(file.bonuses.as_deref().unwrap_or(&[]), local) {
+        if let Content::Bonus { perk, maps } = content {
+            perk_rows(&mut rows, catalog, (timed.header(), timed.clock), *perk, maps);
         }
     }
 
@@ -925,6 +970,7 @@ fn starter_slots(file: &Overrides) -> u8 {
         .flatten()
         .filter_map(|entry| match entry.content {
             Content::Special { slots } => Some(slots),
+            Content::Default => Some(STARTER_SLOTS),
             _ => None,
         })
         .reduce(|union, slots| union | slots)
@@ -997,6 +1043,7 @@ fn occurrences(bundle: &Bundle, spans: &Spans, view: Run) -> Vec<Window> {
 
     let candidates: Vec<Window> = match bundle.kind {
         Kind::Season(RAINY) => spans.runs(RAINY, view).into_iter().map(span).collect(),
+        Kind::Season(name) if !spans.holds(name) => Vec::new(),
         Kind::Yearly | Kind::Season(_) => {
             let year = calendar::year(view.start);
             bundle.windows.iter().flat_map(|window| (year - 1..=year + 1).map(move |target| shifted(*window, target))).collect()

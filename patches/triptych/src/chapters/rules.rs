@@ -1,6 +1,6 @@
 use std::{ptr, sync::OnceLock};
 
-use proxy::{image, log, packs};
+use proxy::{image, log, packs, report};
 
 use super::CHAPTERS;
 
@@ -106,10 +106,13 @@ fn apply(chapters: &[Chapter; CHAPTERS]) {
 fn parse(text: &str) -> [Chapter; CHAPTERS] {
     let mut chapters = [Chapter::default(); CHAPTERS];
 
-    for (number, line) in text.lines().enumerate().filter(|(_, line)| !line.trim().is_empty() && !line.trim_start().starts_with('#')) {
+    for (number, line) in text.trim_start_matches('\u{feff}').lines().enumerate().filter(|(_, line)| !line.trim().is_empty() && !line.trim_start().starts_with('#')) {
         match row(line) {
             Ok((index, chapter)) => chapters[index] = chapter,
-            Err(reason) => log::warn(&format!("triptych: {FILE} line {}: {reason}; skipped", number + 1)),
+            Err(reason) => {
+                log::warn(&format!("triptych: {FILE} line {}: {reason}; skipped", number + 1));
+                report::skipped(FILE, number + 1, &reason);
+            }
         }
     }
 

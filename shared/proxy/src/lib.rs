@@ -28,6 +28,7 @@ mod notice;
 #[cfg(target_os = "android")]
 pub mod packs;
 mod patch;
+pub mod report;
 #[cfg(target_os = "android")]
 pub mod save;
 #[cfg(target_os = "android")]

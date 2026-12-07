@@ -26,7 +26,14 @@ pub(super) struct Icons {
 
 impl Icons {
     pub(super) fn picture(&mut self, file: &str) -> Option<Picture> {
-        let data = picture(file)?;
+        self.kept(picture(file, true)?)
+    }
+
+    pub(super) fn optional(&mut self, file: &str) -> Option<Picture> {
+        self.kept(picture(file, false)?)
+    }
+
+    fn kept(&mut self, data: String) -> Option<Picture> {
         if !self.deferred {
             return Some(Picture::Inline(data));
         }
@@ -97,7 +104,7 @@ fn batches(unique: &[String]) -> Vec<String> {
     batches
 }
 
-fn picture(file: &str) -> Option<String> {
+fn picture(file: &str, expected: bool) -> Option<String> {
     if let Ok(pictures) = PICTURES.lock()
         && let Some((_, data)) = pictures.iter().find(|(known, _)| known == file)
     {
@@ -105,7 +112,7 @@ fn picture(file: &str) -> Option<String> {
     }
 
     let data = packs::read(file).map(|bytes| format!("data:image/png;base64,{}", base64(&bytes)));
-    if data.is_none() {
+    if data.is_none() && expected {
         log::warn(&format!("offline: {file} is not in the game's packs; the page goes without it"));
     }
     if let Ok(mut pictures) = PICTURES.lock() {

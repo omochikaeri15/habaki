@@ -1,6 +1,6 @@
 use std::sync::OnceLock;
 
-use proxy::{log, packs};
+use proxy::{log, packs, report};
 
 const FILE: &str = "transfer.tsv";
 
@@ -13,10 +13,11 @@ pub(crate) fn page() -> bool {
 fn parse(text: &str) -> bool {
     let mut page = true;
 
-    for line in text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')) {
+    for (number, line) in text.trim_start_matches('\u{feff}').lines().map(str::trim).enumerate().filter(|(_, line)| !line.is_empty() && !line.starts_with('#')) {
         let mut cells = line.split('\t').map(str::trim);
         let (Some(name), Some(state)) = (cells.next(), cells.next()) else {
             log::warn(&format!("ferry: {FILE}: '{line}' needs a switch and 'on' or 'off'; skipped"));
+            report::skipped(FILE, number + 1, "needs a switch and 'on' or 'off'");
             continue;
         };
 
@@ -25,13 +26,17 @@ fn parse(text: &str) -> bool {
             "off" => false,
             _ => {
                 log::warn(&format!("ferry: {FILE}: '{state}' is not 'on' or 'off'; '{name}' skipped"));
+                report::skipped(FILE, number + 1, &format!("'{state}' is not 'on' or 'off'"));
                 continue;
             }
         };
 
         match name {
             "page" => page = enabled,
-            _ => log::warn(&format!("ferry: {FILE}: there is no switch named '{name}'; skipped")),
+            _ => {
+                log::warn(&format!("ferry: {FILE}: there is no switch named '{name}'; skipped"));
+                report::skipped(FILE, number + 1, &format!("there is no switch named '{name}'"));
+            }
         }
     }
 

@@ -10,14 +10,14 @@ use std::{
 
 use proxy::{dispatch, jni::{Env, Method, Object, Shared, Value}, log, varargs::Args};
 
-use super::{club, gacha, page::Page, stage};
+use super::{agenda, club, gacha, news, page::Page, stage};
 
 const PAGES: &[(&str, &str)] = &[
     ("/license_agree.html", "ponos-api://function?agree=1"),
     ("/gdpr.html", "ponos-api://function?gdpr=1&s0=1&s1=1&s2=1"),
     ("/age/", "ponos-api://function?ad=1"),
 ];
-const SHOWN: &[&str] = &["file:///android_asset/user_info_", "data:"];
+const SHOWN: &[&str] = &["file:///android_asset/user_info_", "file:///android_asset/charaname_", "file:///android_asset/slotname_", "data:"];
 const CLUB: &str = "/club/";
 const GOLD_PASS: &str = "/goldmembers";
 const CLOSE: &str = "function://close";
@@ -374,7 +374,7 @@ pub(crate) fn void_call(env: Env, activity: Object, method: Method, mut args: Ar
         if shown(&text) {
             return show(env, activity, java, method, Load { handle, url, cookies, text, batches: Vec::new() });
         }
-        if let Some(Page { url: local, batches }) = gacha::page(&text).or_else(|| stage::page(&text)) {
+        if let Some(Page { url: local, batches }) = gacha::page(&text).or_else(|| stage::page(&text)).or_else(|| agenda::page(&text)).or_else(|| news::page(&text)) {
             let url = env.string(&local);
             if !url.is_null() {
                 return show(env, activity, java, java.set_url.0, Load { handle, url, cookies: None, text: local, batches });

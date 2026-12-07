@@ -5,6 +5,8 @@ mod admob;
 #[cfg(target_os = "android")]
 mod ads;
 #[cfg(target_os = "android")]
+mod agenda;
+#[cfg(target_os = "android")]
 mod billing;
 #[cfg(target_os = "android")]
 mod boost;
@@ -39,6 +41,8 @@ mod mailbox;
 #[cfg(target_os = "android")]
 mod network;
 #[cfg(target_os = "android")]
+mod news;
+#[cfg(target_os = "android")]
 mod overrides;
 #[cfg(target_os = "android")]
 mod page;
@@ -48,6 +52,8 @@ mod payload;
 mod prefs;
 #[cfg(target_os = "android")]
 mod random;
+#[cfg(target_os = "android")]
+mod report;
 #[cfg(target_os = "android")]
 mod schedule;
 #[cfg(target_os = "android")]

@@ -446,6 +446,16 @@ fn refresh(game: &Game) {
     callback.release();
 }
 
+pub(super) fn say(text: &CStr) -> bool {
+    let Some(game) = GAME.get() else {
+        return false;
+    };
+
+    let text = Text::long(text.to_bytes());
+    show(game, &raw const text);
+    true
+}
+
 fn notice(game: &Game) {
     let bytes = UNSUPPORTED.to_bytes();
     let text = Text::long(bytes);

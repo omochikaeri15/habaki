@@ -1,0 +1,5 @@
+# repeat	when	title	body	shows
+always	-	Welcome	Thanks for playing.<br>Everything here runs on your device.
+weekly	sat,sun	Weekend	Have a good one.
+yearly	1224-1226	Merry Christmas	See you after the holidays.	3
+once	20261231-20261231 18:00-24:00	Last hours of the year	-	0
