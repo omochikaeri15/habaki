@@ -18,6 +18,8 @@ const UNIT: u32 = 1;
 const FORM: u32 = 3;
 const ORB: u32 = 4;
 const CODE: usize = 16;
+const BREAK: &str = "<br>";
+const BACKSLASH: char = '＼';
 
 static CLAIMED: Entry = Entry::new("offline.gifts");
 static PENDING: Mutex<Vec<u64>> = Mutex::new(Vec::new());
@@ -133,7 +135,7 @@ fn present(gift: &Running, created: i64) -> Option<String> {
     };
     let items = items(gift.entry)?;
 
-    let mut text = format!(r#"{{"presentCode":"{:016x}","title":"{}","body":"{}","clientVersion":0,"createdAt":{created},"items":["#, gift.code, escape(title), escape(body));
+    let mut text = format!(r#"{{"presentCode":"{:016x}","title":"{}","body":"{}","clientVersion":0,"createdAt":{created},"items":["#, gift.code, escape(title), escape(&body.replace(BREAK, "\n")));
     for (index, (id, category, amount)) in items.iter().enumerate() {
         let comma = if index == 0 { "" } else { "," };
         let _ = write!(text, r#"{comma}{{"itemId":{id},"itemCategory":{category},"amount":{amount},"title":""}}"#);
@@ -251,7 +253,8 @@ fn escape(text: &str) -> String {
     for c in text.chars() {
         match c {
             '"' => escaped.push_str("\\\""),
-            '\\' => escaped.push_str("\\\\"),
+            '\\' => escaped.push(BACKSLASH),
+            '\n' => escaped.push_str("\\n"),
             c if u32::from(c) < 0x20 => {
                 let _ = write!(escaped, "\\u{:04x}", u32::from(c));
             }
