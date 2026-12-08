@@ -134,7 +134,7 @@ pub(crate) fn install(build: &Build, vm: *mut c_void) -> bool {
     };
 
     if java.picker.is_none() {
-        log::warn("ferry: the file picker's names do not match this build; exports go to Download and imports come from the game's folder in Android/data");
+        log::warn("ferry: the file picker's names do not match this build; exports go to Download, or before Android 10 to the game's folder in Android/data, and imports come from that folder");
     }
 
     if !save::install(build) {
@@ -235,7 +235,7 @@ fn frame(env: Env, class: Object) {
         Step::Fallback(kind) => {
             page().step = Step::Idle;
             Some(match kind {
-                Kind::Export => Feedback::Status(java.storage.export_to_download(env, activity, java.rules)),
+                Kind::Export => Feedback::Status(java.storage.export_unpicked(env, activity, java.rules)),
                 Kind::Import => match java.storage.read_folder(env, activity) {
                     Ok(bytes) => judge(env, java, activity, bytes),
                     Err(text) => Feedback::Status(text),
@@ -488,9 +488,9 @@ fn pictures(env: Env, java: &Java, activity: Object) -> &'static Pictures {
 }
 
 fn main_page(env: Env, java: &Java, activity: Object) -> String {
-    let fallback = java.picker.is_none().then(|| java.storage.location(env, activity));
+    let fallback = java.picker.is_none().then(|| (java.storage.destination(env, activity), java.storage.location(env, activity)));
     let restorable = java.storage.has_backup(env, activity);
-    page::document(pictures(env, java, activity), fallback.as_deref(), restorable)
+    page::document(pictures(env, java, activity), fallback.as_ref().map(|(exports, imports)| (exports.as_str(), imports.as_str())), restorable)
 }
 
 fn load(env: Env, java: &Java, activity: Object, url: &str) -> bool {

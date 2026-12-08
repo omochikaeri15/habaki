@@ -7,7 +7,7 @@ use std::{
 
 use structured_zstd::encoding::{CompressionLevel, StreamingEncoder};
 
-const API: u32 = 29;
+const API: u32 = 24;
 const PATCHES: &str = "patches";
 const OUTPUT: &str = "compiled";
 const INSTALLED_AS: &str = "libnative-lib.so";
@@ -429,6 +429,10 @@ fn verify(bytes: &[u8], target: &Target) -> Result<String, String> {
 
     if !note.starts_with("format 1\n") {
         return Err("the Habaki note does not start with 'format 1'".into());
+    }
+
+    if let Some(level) = note.lines().find_map(|line| line.strip_prefix("sdk minimum ")?.parse::<u32>().ok()).filter(|&level| level < API) {
+        return Err(format!("the note says 'sdk minimum {level}', but the library is linked for API {API}"));
     }
 
     Ok(note)

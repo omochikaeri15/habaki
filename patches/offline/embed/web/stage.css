@@ -127,6 +127,11 @@ h2 {
     max-width: none;
     margin: -39.474% 0 0 -34.211%;
 }
+@supports not (aspect-ratio: 1/1) {
+    .chest {
+        height: 22.921px;
+    }
+}
 .reward {
     float: right;
     margin: 4px 0 0 0;

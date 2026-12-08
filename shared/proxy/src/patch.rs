@@ -114,6 +114,7 @@ pub struct Patch {
     pub assets: &'static [&'static str],
     pub strings: &'static [Text],
     pub metas: &'static [Text],
+    pub sdk: Option<u32>,
     pub builds: &'static [Build],
 }
 
@@ -130,6 +131,7 @@ impl Patch {
         assets: &[],
         strings: &[],
         metas: &[],
+        sdk: None,
         builds: &[],
     };
 }

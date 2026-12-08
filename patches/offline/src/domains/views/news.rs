@@ -17,7 +17,7 @@ const NEWEST: u32 = 999_999;
 const UPDATED: &str = "2020-01-01 00:00:00";
 const PLACEMENT: &str = "announcement";
 const ASSET: &str = "file:///android_asset";
-const HEAD: &str = "data:text/html;base64,";
+const HEAD: &str = "data:text/html;charset=utf-8;base64,";
 const BREAK: &str = "<br>";
 const STYLE: &str = include_str!("../../../embed/web/news.css");
 

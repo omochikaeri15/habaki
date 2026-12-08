@@ -27,6 +27,7 @@ pub const PATCH: Patch = Patch {
         Text { name: "language_popup_it", value: POPUP },
         Text { name: "language_popup_th", value: POPUP },
     ],
+    sdk: Some(24),
     builds: BUILDS,
     ..Patch::DEFAULT
 };

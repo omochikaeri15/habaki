@@ -130,7 +130,7 @@ pub(super) fn localized(lang: &str, name: impl Fn(&str) -> String) -> Option<Str
 }
 
 fn document(html: &str) -> String {
-    format!("data:text/html;base64,{}", base64(html.as_bytes()))
+    format!("data:text/html;charset=utf-8;base64,{}", base64(html.as_bytes()))
 }
 
 fn base64(bytes: &[u8]) -> String {

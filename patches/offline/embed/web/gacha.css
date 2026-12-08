@@ -177,6 +177,18 @@ article .banner {
     max-width: none;
     margin: -19.091% 0 0 -8.182%;
 }
+@supports not (aspect-ratio: 1/1) {
+    .icon {
+        position: relative;
+        height: 0;
+        padding-bottom: 77.273%;
+    }
+    .icon img {
+        position: absolute;
+        top: 0;
+        left: 0;
+    }
+}
 .chara_box01 .txt02 .name p {
     background: #ffe9bb;
     padding: 2px 4px;

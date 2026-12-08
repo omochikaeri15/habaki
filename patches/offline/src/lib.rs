@@ -41,6 +41,7 @@ pub const PATCH: Patch = Patch {
         Text { name: "firebase_messaging_auto_init_enabled", value: "false" },
         Text { name: "com.google.android.gms.ads.DELAY_APP_MEASUREMENT_INIT", value: "true" },
     ],
+    sdk: Some(24),
     builds: BUILDS,
     ..Patch::DEFAULT
 };

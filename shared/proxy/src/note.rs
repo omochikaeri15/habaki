@@ -4,6 +4,7 @@ const OWNER: &[u8] = b"Habaki\0";
 const KIND: u32 = 1;
 const HEADER: usize = 12;
 const SEPARATOR: &[u8] = b" + ";
+const LOWEST_SDK: u32 = 21;
 
 #[repr(C, align(4))]
 pub struct Note<const N: usize>([u8; N]);
@@ -165,6 +166,12 @@ const fn text(out: &mut [u8], mut at: usize, patches: &[&Patch]) -> usize {
         p += 1;
     }
 
+    if let Some(level) = shared_sdk(patches) {
+        at = put(out, at, b"sdk minimum ");
+        at = put_number(out, at, level);
+        at = put(out, at, b"\n");
+    }
+
     let mut i = 0;
     while i < patches[0].builds.len() {
         let build = &patches[0].builds[i];
@@ -212,6 +219,10 @@ pub const fn validate(patches: &[&Patch]) {
 const fn check_one(patch: &Patch) {
     assert!(!patch.name.is_empty() && !contains(patch.name.as_bytes(), b'\n'), "a patch name is one non-empty line");
     assert!(!patch.builds.is_empty(), "a patch lists at least one build");
+
+    if let Some(level) = patch.sdk {
+        assert!(level >= LOWEST_SDK, "a minimum SDK is an Android API level of 21 or more");
+    }
 
     let mut i = 0;
     while i < patch.permissions.len() {
@@ -359,6 +370,22 @@ const fn check_pair(first: &Patch, second: &Patch) {
         }
         i += 1;
     }
+}
+
+const fn shared_sdk(patches: &[&Patch]) -> Option<u32> {
+    let mut highest = 0;
+    let mut p = 0;
+    while p < patches.len() {
+        let Some(level) = patches[p].sdk else {
+            return None;
+        };
+        if level > highest {
+            highest = level;
+        }
+        p += 1;
+    }
+
+    Some(highest)
 }
 
 const fn any_required(patches: &[&Patch]) -> bool {
@@ -705,6 +732,7 @@ mod tests {
         assets: &["event.tsv"],
         strings: &[Text { name: "popup", value: "※One line.\n※Two." }],
         metas: &[Text { name: "firebase_messaging_auto_init_enabled", value: "false" }],
+        sdk: Some(24),
         builds: &[Build { id: "0a1b", region: Region::En, version: "15.7.0" }],
     };
 
@@ -713,7 +741,7 @@ mod tests {
         const N: usize = note_len(&[&PATCH]);
         let Note(bytes): Note<N> = note(&[&PATCH]);
         // "hello" in base64 is aGVsbG8=, the column is a plain number, spaces, percents and line breaks are percent-escaped, other text stays as it is
-        let text = "format 1\nname Offline\nrequired true\npermission remove android.permission.INTERNET\nbundle downloads en fr\npacks editable\npacks cull\nfile key.pem aGVsbG8=\nedit Table.tsv 19 2 255\nedit Text.tsv line 1 two%20words,%20100%25\nasset event.tsv\nstring popup ※One%20line.%0A※Two.\nmeta firebase_messaging_auto_init_enabled false\nbuild 0a1b en 15.7.0\n".as_bytes();
+        let text = "format 1\nname Offline\nrequired true\npermission remove android.permission.INTERNET\nbundle downloads en fr\npacks editable\npacks cull\nfile key.pem aGVsbG8=\nedit Table.tsv 19 2 255\nedit Text.tsv line 1 two%20words,%20100%25\nasset event.tsv\nstring popup ※One%20line.%0A※Two.\nmeta firebase_messaging_auto_init_enabled false\nsdk minimum 24\nbuild 0a1b en 15.7.0\n".as_bytes();
 
         // Elf_Nhdr, then the owner padded to 8, then the text padded to 4 with NULs
         assert_eq!(bytes[..4], [7, 0, 0, 0]);
@@ -733,6 +761,7 @@ mod tests {
         assets: &["event.tsv", "extra.tsv"],
         strings: &[Text { name: "popup", value: "※One line.\n※Two." }],
         metas: &[Text { name: "firebase_messaging_auto_init_enabled", value: "false" }, Text { name: "delayed", value: "true" }],
+        sdk: Some(26),
         builds: &[Build { id: "ffff", region: Region::En, version: "15.7.0" }, Build { id: "0a1b", region: Region::En, version: "15.7.0" }],
         ..Patch::DEFAULT
     };
@@ -742,8 +771,8 @@ mod tests {
         const PATCHES: &[&Patch] = &[&PATCH, &SECOND];
         const N: usize = note_len(PATCHES);
         let Note(bytes): Note<N> = note(PATCHES);
-        // names joined, shared permission, language, asset, string and meta written once, languages in canonical order, edits in pack order, only the build both list
-        let text = "format 1\nname Offline + Second\nrequired true\npermission remove android.permission.INTERNET\npermission add android.permission.VIBRATE\nbundle downloads en fr de\npacks editable\npacks cull\nfile key.pem aGVsbG8=\nedit Table.tsv 19 2 255\nedit Text.tsv line 1 two%20words,%20100%25\nedit Table.tsv 20 2 1\nasset event.tsv\nasset extra.tsv\nstring popup ※One%20line.%0A※Two.\nmeta firebase_messaging_auto_init_enabled false\nmeta delayed true\nbuild 0a1b en 15.7.0\n".as_bytes();
+        // names joined, shared permission, language, asset, string and meta written once, languages in canonical order, edits in pack order, the higher minimum SDK, only the build both list
+        let text = "format 1\nname Offline + Second\nrequired true\npermission remove android.permission.INTERNET\npermission add android.permission.VIBRATE\nbundle downloads en fr de\npacks editable\npacks cull\nfile key.pem aGVsbG8=\nedit Table.tsv 19 2 255\nedit Text.tsv line 1 two%20words,%20100%25\nedit Table.tsv 20 2 1\nasset event.tsv\nasset extra.tsv\nstring popup ※One%20line.%0A※Two.\nmeta firebase_messaging_auto_init_enabled false\nmeta delayed true\nsdk minimum 26\nbuild 0a1b en 15.7.0\n".as_bytes();
 
         assert_eq!(&bytes[20..20 + text.len()], text);
     }

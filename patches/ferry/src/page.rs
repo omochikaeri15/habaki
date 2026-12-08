@@ -9,8 +9,8 @@ pub(crate) struct Pictures {
     pub(crate) footer: Option<Vec<u8>>,
 }
 
-pub(crate) fn document(pictures: &Pictures, fallback: Option<&str>, restorable: bool) -> String {
-    let note = fallback.map_or_else(String::new, |location| format!("<br>Exports go to Download<br>Imports come from {}", escape(location)));
+pub(crate) fn document(pictures: &Pictures, fallback: Option<(&str, &str)>, restorable: bool) -> String {
+    let note = fallback.map_or_else(String::new, |(exports, imports)| format!("<br>Exports go to {}<br>Imports come from {}", escape(exports), escape(imports)));
     let restore = if restorable { RESTORE } else { "" };
     shell(
         pictures,

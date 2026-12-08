@@ -31,6 +31,7 @@ const BINARY: &str = "application/octet-stream";
 
 const EXPORTED: &str = "Exported";
 const EXPORTED_TO_DOWNLOAD: &str = "Exported to Download";
+const FOLDER: &str = "the game's folder in Android/data";
 const NOTHING: &str = "There's no save to export yet";
 const UNREADABLE: &str = "The save couldn't be read";
 const UNWRITABLE: &str = "The file couldn't be written";
@@ -40,6 +41,11 @@ const NOT_REPLACED: &str = "The save couldn't be replaced, so nothing changed";
 const NO_BACKUP: &str = "There's no backup to restore";
 const BACKUP_UNREADABLE: &str = "The backup couldn't be read";
 const NOT_RESTORED: &str = "The backup couldn't be restored, so nothing changed";
+
+struct Function {
+    class: Shared,
+    method: Shared,
+}
 
 enum Column {
     Text(&'static str),
@@ -53,8 +59,7 @@ pub(crate) struct Storage {
     resolver: Shared,
     input: Shared,
     output: Shared,
-    media_store: Shared,
-    media_uri: Shared,
+    media: Option<Function>,
     open_asset: Shared,
     asset_input: Shared,
     asset_close: Shared,
@@ -74,8 +79,7 @@ pub(crate) struct Storage {
     put_number: Shared,
     integer: Shared,
     boxed: Shared,
-    downloads: Shared,
-    collection: Shared,
+    downloads: Option<Function>,
     package: Shared,
     manager: Shared,
     launch: Shared,
@@ -103,7 +107,6 @@ pub(crate) fn resolve(env: Env) -> Option<Storage> {
     let asset_file = class(c"android/content/res/AssetFileDescriptor")?;
     let values = class(c"android/content/ContentValues")?;
     let integer = class(c"java/lang/Integer")?;
-    let downloads = class(c"android/provider/MediaStore$Downloads")?;
     let manager = class(c"android/content/pm/PackageManager")?;
     let intent = class(c"android/content/Intent")?;
     let preferences = class(c"android/content/SharedPreferences")?;
@@ -111,6 +114,16 @@ pub(crate) fn resolve(env: Env) -> Option<Storage> {
     let method = |class, name: &CStr, signature: &CStr| needed(env, &format!("method {} {}", name.to_string_lossy(), signature.to_string_lossy()), env.method(class, name, signature)).map(Shared);
     let function = |class, name: &CStr, signature: &CStr| needed(env, &format!("static method {} {}", name.to_string_lossy(), signature.to_string_lossy()), env.static_method(class, name, signature)).map(Shared);
     let global = |class| needed(env, "a global reference", env.global(class));
+    let optional = |class: Option<Object>, name: &CStr, signature: &CStr| {
+        let class = class?;
+        Some(Function { method: Shared(env.static_method(class, name, signature)?), class: env.global(class)? })
+    };
+
+    let media = optional(Some(media_store), c"getMediaUri", c"(Landroid/content/Context;Landroid/net/Uri;)Landroid/net/Uri;");
+    let downloads = optional(env.find_class(c"android/provider/MediaStore$Downloads"), c"getContentUri", c"(Ljava/lang/String;)Landroid/net/Uri;");
+    if media.is_none() || downloads.is_none() {
+        log::info(&format!("ferry: this Android has no Download collection ({}); an export without the file picker goes to {FOLDER}", reason(env)));
+    }
 
     Some(Storage {
         files: method(context, c"getFilesDir", c"()Ljava/io/File;")?,
@@ -119,8 +132,7 @@ pub(crate) fn resolve(env: Env) -> Option<Storage> {
         resolver: method(context, c"getContentResolver", c"()Landroid/content/ContentResolver;")?,
         input: method(resolver, c"openInputStream", c"(Landroid/net/Uri;)Ljava/io/InputStream;")?,
         output: method(resolver, c"openOutputStream", c"(Landroid/net/Uri;Ljava/lang/String;)Ljava/io/OutputStream;")?,
-        media_uri: function(media_store, c"getMediaUri", c"(Landroid/content/Context;Landroid/net/Uri;)Landroid/net/Uri;")?,
-        media_store: global(media_store)?,
+        media,
         open_asset: method(resolver, c"openAssetFileDescriptor", c"(Landroid/net/Uri;Ljava/lang/String;)Landroid/content/res/AssetFileDescriptor;")?,
         asset_input: method(asset_file, c"createInputStream", c"()Ljava/io/FileInputStream;")?,
         asset_close: method(asset_file, c"close", c"()V")?,
@@ -140,8 +152,7 @@ pub(crate) fn resolve(env: Env) -> Option<Storage> {
         values: global(values)?,
         boxed: function(integer, c"valueOf", c"(I)Ljava/lang/Integer;")?,
         integer: global(integer)?,
-        collection: function(downloads, c"getContentUri", c"(Ljava/lang/String;)Landroid/net/Uri;")?,
-        downloads: global(downloads)?,
+        downloads,
         package: method(context, c"getPackageName", c"()Ljava/lang/String;")?,
         manager: method(context, c"getPackageManager", c"()Landroid/content/pm/PackageManager;")?,
         launch: method(manager, c"getLaunchIntentForPackage", c"(Ljava/lang/String;)Landroid/content/Intent;")?,
@@ -167,37 +178,61 @@ impl Storage {
         Cow::Borrowed(if written { EXPORTED } else { UNWRITABLE })
     }
 
-    pub(crate) fn export_to_download(&self, env: Env, activity: Object, rules: &Rules) -> Cow<'static, str> {
+    pub(crate) fn export_unpicked(&self, env: Env, activity: Object, rules: &Rules) -> Cow<'static, str> {
         let bytes = match self.current(env, activity, rules) {
             Ok(bytes) => bytes,
             Err(text) => return Cow::Borrowed(text),
         };
 
-        let Some(resolver) = self.resolver(env, activity) else {
+        self.downloads.as_ref().map_or_else(|| self.export_to_folder(env, activity, &bytes), |downloads| Cow::Borrowed(self.export_to_download(env, activity, downloads, &bytes)))
+    }
+
+    fn export_to_folder(&self, env: Env, activity: Object, bytes: &[u8]) -> Cow<'static, str> {
+        let Some(folder) = self.folder(env, activity, true) else {
             return Cow::Borrowed(UNWRITABLE);
         };
 
-        let Some(collection) = text(env, VOLUME).and_then(|volume| env.call_static_object(self.downloads.0, self.collection.0, &[Value { object: volume }])) else {
+        let written = unused(&folder).and_then(|(path, mut file)| {
+            file.write_all(bytes).and_then(|()| file.sync_all()).map(|()| shown(&path)).inspect_err(|_| {
+                let _ = fs::remove_file(&path);
+            })
+        });
+
+        written.map_or_else(
+            |err| {
+                log::warn(&format!("ferry: the save could not be exported to {}: {err}", folder.display()));
+                Cow::Borrowed(UNWRITABLE)
+            },
+            |path| Cow::Owned(format!("{EXPORTED} to {path}")),
+        )
+    }
+
+    fn export_to_download(&self, env: Env, activity: Object, downloads: &Function, bytes: &[u8]) -> &'static str {
+        let Some(resolver) = self.resolver(env, activity) else {
+            return UNWRITABLE;
+        };
+
+        let Some(collection) = text(env, VOLUME).and_then(|volume| env.call_static_object(downloads.class.0, downloads.method.0, &[Value { object: volume }])) else {
             failed(env, "the Download collection could not be found");
-            return Cow::Borrowed(UNWRITABLE);
+            return UNWRITABLE;
         };
 
         let columns = [("_display_name", Column::Text(SAVE)), ("mime_type", Column::Text(BINARY)), ("relative_path", Column::Text(DOWNLOAD)), ("is_pending", Column::Number(1))];
         let Some(values) = self.columns(env, &columns) else {
-            return Cow::Borrowed(UNWRITABLE);
+            return UNWRITABLE;
         };
 
         let Some(document) = env.call_object(resolver, self.insert.0, &[Value { object: collection }, Value { object: values }]) else {
             failed(env, "no file could be made in Download");
-            return Cow::Borrowed(UNWRITABLE);
+            return UNWRITABLE;
         };
 
         let none = Value { object: ptr::null_mut() };
-        if !self.write_document(env, resolver, document, &bytes) {
+        if !self.write_document(env, resolver, document, bytes) {
             if env.call_int(resolver, self.delete.0, &[Value { object: document }, none, none]).is_none() {
                 failed(env, "the unfinished file in Download could not be removed");
             }
-            return Cow::Borrowed(UNWRITABLE);
+            return UNWRITABLE;
         }
 
         let published = self.columns(env, &[("is_pending", Column::Number(0))]).and_then(|values| env.call_int(resolver, self.update.0, &[Value { object: document }, Value { object: values }, none, none]));
@@ -205,7 +240,7 @@ impl Storage {
             failed(env, "the export in Download could not be marked finished; it may stay hidden");
         }
 
-        Cow::Borrowed(EXPORTED_TO_DOWNLOAD)
+        EXPORTED_TO_DOWNLOAD
     }
 
     pub(crate) fn read_document(&self, env: Env, activity: Object, document: Object) -> Result<Vec<u8>, &'static str> {
@@ -217,16 +252,18 @@ impl Storage {
             return direct;
         }
 
-        match env.call_static_object(self.media_store.0, self.media_uri.0, &[Value { object: activity }, Value { object: document }]) {
-            Some(media) => {
-                let media_name = self.named(env, media);
-                log::info(&format!("ferry: reading {name} through MediaStore as {media_name}"));
-                let through = self.read_stream(env, resolver, media, &media_name);
-                if matches!(through, Ok(_) | Err(NOT_A_SAVE)) {
-                    return through;
+        if let Some(media) = &self.media {
+            match env.call_static_object(media.class.0, media.method.0, &[Value { object: activity }, Value { object: document }]) {
+                Some(uri) => {
+                    let media_name = self.named(env, uri);
+                    log::info(&format!("ferry: reading {name} through MediaStore as {media_name}"));
+                    let through = self.read_stream(env, resolver, uri, &media_name);
+                    if matches!(through, Ok(_) | Err(NOT_A_SAVE)) {
+                        return through;
+                    }
                 }
+                None => failed(env, &format!("{name} has no MediaStore equivalent")),
             }
-            None => failed(env, &format!("{name} has no MediaStore equivalent")),
         }
 
         log::info(&format!("ferry: reading {name} through a read-write open"));
@@ -289,7 +326,15 @@ impl Storage {
     }
 
     pub(crate) fn location(&self, env: Env, activity: Object) -> String {
-        self.folder(env, activity, true).map_or_else(|| String::from("the game's folder in Android/data"), |folder| shown(&folder.join(SAVE)))
+        self.folder(env, activity, true).map_or_else(|| String::from(FOLDER), |folder| shown(&folder.join(SAVE)))
+    }
+
+    pub(crate) fn destination(&self, env: Env, activity: Object) -> String {
+        if self.downloads.is_some() {
+            return String::from("Download");
+        }
+
+        self.folder(env, activity, true).map_or_else(|| String::from(FOLDER), |folder| shown(&folder))
     }
 
     pub(crate) fn apply(&self, env: Env, activity: Object, bytes: &[u8], rules: &Rules) -> Cow<'static, str> {
@@ -565,6 +610,18 @@ fn swap_in(folder: &Path, bytes: &[u8]) -> io::Result<()> {
     }
 
     Ok(())
+}
+
+fn unused(folder: &Path) -> io::Result<(PathBuf, File)> {
+    let mut copy = 0;
+    loop {
+        let path = folder.join(if copy == 0 { String::from(SAVE) } else { format!("{SAVE} ({copy})") });
+        match File::create_new(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(err) if err.kind() == ErrorKind::AlreadyExists => copy += 1,
+            Err(err) => return Err(err),
+        }
+    }
 }
 
 fn durable(path: &Path, bytes: &[u8]) -> io::Result<()> {
