@@ -1,6 +1,6 @@
 use std::{ffi::c_void, fs, io, str};
 
-use libc::{_SC_PAGESIZE, PROT_EXEC, PROT_READ, PROT_WRITE, mprotect, sysconf};
+use libc::{_SC_PAGESIZE, PROT_EXEC, PROT_READ, PROT_WRITE, close, mprotect, pipe, read, sysconf};
 
 use super::log;
 
@@ -25,13 +25,35 @@ pub fn write(slot: *mut *const c_void, value: *const c_void) -> bool {
         return false;
     }
 
-    unsafe { slot.write_volatile(value) };
+    let writable = writable(slot);
+    if writable.is_ok() {
+        unsafe { slot.write_volatile(value) };
+    }
 
     if unsafe { mprotect(start, page, protection) } != 0 {
         log::warn("a function table's protection could not be restored");
     }
 
-    true
+    writable.inspect_err(|err| log::error(&format!("a function table refuses writes ({err}), as it does when the game runs through an ARM translation layer"))).is_ok()
+}
+
+fn writable(slot: *mut *const c_void) -> io::Result<()> {
+    let current = unsafe { slot.read_volatile() } as usize;
+    let bytes = current.to_ne_bytes();
+    let mut ends = [0; 2];
+
+    if unsafe { pipe(ends.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    let [reader, writer] = ends;
+    let whole = |moved: isize| usize::try_from(moved) == Ok(bytes.len());
+    let probed = whole(unsafe { libc::write(writer, bytes.as_ptr().cast(), bytes.len()) }) && whole(unsafe { read(reader, slot.cast(), bytes.len()) });
+    let result = if probed { Ok(()) } else { Err(io::Error::last_os_error()) };
+
+    unsafe { close(reader) };
+    unsafe { close(writer) };
+    result
 }
 
 fn protection(addr: usize) -> Option<i32> {
