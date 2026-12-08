@@ -4,7 +4,8 @@ Shows the Witch and Eva Angel targets in a cat's trait rows: the info panel (dec
 - Witch and Eva Angel sit between Aku and None. A cat that does not target them shows them dimmed, like any other trait it does not target.
 - Press and hold either icon for its description, as with the other traits.
 - A talent that adds either target draws the talent frame around it.
-- Mod files can replace the two icons' art and the names in their descriptions: `mods/README.md`.
+- The cat filter gets Witch and Eva Angel buttons between Aku and Traitless, which list the cats that target them.
+- Mod files can replace the two icons' art, give the filter buttons theirs and set the names in the descriptions: `mods/README.md`.
 
 ## Targets
 | Version | Region | Architectures |
