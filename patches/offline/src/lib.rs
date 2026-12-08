@@ -1,85 +1,12 @@
 #[cfg(target_os = "android")]
-mod account;
-#[cfg(target_os = "android")]
-mod admob;
-#[cfg(target_os = "android")]
-mod ads;
-#[cfg(target_os = "android")]
-mod agenda;
-#[cfg(target_os = "android")]
-mod billing;
-#[cfg(target_os = "android")]
-mod boost;
-#[cfg(target_os = "android")]
-mod bundle;
-#[cfg(target_os = "android")]
-mod calendar;
-#[cfg(target_os = "android")]
-mod calls;
-#[cfg(target_os = "android")]
-mod catalog;
-#[cfg(target_os = "android")]
-mod club;
-#[cfg(target_os = "android")]
-mod control;
-#[cfg(target_os = "android")]
-mod downloader;
-#[cfg(target_os = "android")]
-mod firebase;
-#[cfg(target_os = "android")]
-mod frame;
-#[cfg(target_os = "android")]
-mod gacha;
-#[cfg(target_os = "android")]
-mod gifts;
-#[cfg(target_os = "android")]
-mod inquiry;
-#[cfg(target_os = "android")]
-mod language;
-#[cfg(target_os = "android")]
-mod mailbox;
-#[cfg(target_os = "android")]
-mod network;
-#[cfg(target_os = "android")]
-mod news;
-#[cfg(target_os = "android")]
-mod overrides;
-#[cfg(target_os = "android")]
-mod page;
+mod common;
 #[cfg(any(target_os = "android", test))]
-mod payload;
-#[cfg(target_os = "android")]
-mod prefs;
-#[cfg(target_os = "android")]
-mod random;
-#[cfg(target_os = "android")]
-mod report;
-#[cfg(target_os = "android")]
-mod schedule;
-#[cfg(target_os = "android")]
-mod sales;
-#[cfg(target_os = "android")]
-mod screen;
-#[cfg(target_os = "android")]
-mod seed;
-#[cfg(target_os = "android")]
-mod special;
-#[cfg(target_os = "android")]
-mod stage;
-#[cfg(target_os = "android")]
-mod server;
-#[cfg(target_os = "android")]
-mod tickets;
-#[cfg(target_os = "android")]
-mod transport;
-#[cfg(target_os = "android")]
-mod verify;
-#[cfg(target_os = "android")]
-mod vfs;
-#[cfg(target_os = "android")]
-mod webview;
+mod domains;
 
 use proxy::{Build, Edit, Language, Patch, Permission, Region, Text};
+
+#[cfg(target_os = "android")]
+use domains::requests::transport;
 
 #[cfg(target_arch = "aarch64")]
 const BUILDS: &[Build] = &[Build { id: "d0fb41f0a8376c57634dbbff78be8b20b74af34a", region: Region::En, version: "15.7.0" }];
@@ -96,7 +23,7 @@ const BUILDS: &[Build] = &[Build { id: "5dceb1d1188b0bede090e70987aa823161a08844
 const OPTIONS: &str = "GatyaData_Option_SetE.tsv";
 const TEXTS: &str = "localizable.tsv";
 
-pub(crate) const LANGUAGES: &[Language] = &[Language::En];
+const LANGUAGES: &[Language] = &[Language::En];
 
 pub const PATCH: Patch = Patch {
     name: "Offline",
