@@ -81,6 +81,10 @@ const fn text(out: &mut [u8], mut at: usize, patches: &[&Patch]) -> usize {
         at = put(out, at, b"packs cull\n");
     }
 
+    if any_trim(patches) {
+        at = put(out, at, b"libraries cull\n");
+    }
+
     p = 0;
     while p < patches.len() {
         let mut i = 0;
@@ -440,6 +444,18 @@ const fn any_editable(patches: &[&Patch]) -> bool {
     false
 }
 
+const fn any_trim(patches: &[&Patch]) -> bool {
+    let mut p = 0;
+    while p < patches.len() {
+        if patches[p].trim {
+            return true;
+        }
+        p += 1;
+    }
+
+    false
+}
+
 const fn any_cull(patches: &[&Patch]) -> bool {
     let mut p = 0;
     while p < patches.len() {
@@ -727,6 +743,7 @@ mod tests {
         downloads: &[Language::Fr, Language::En],
         editable: true,
         cull: true,
+        trim: true,
         files: &[File { name: "key.pem", content: b"hello" }],
         edits: &[Edit { file: "Table.tsv", key: "19", column: 2, value: "255" }, Edit { file: "Text.tsv", key: "line", column: 1, value: "two words, 100%" }],
         assets: &["event.tsv"],
@@ -741,7 +758,7 @@ mod tests {
         const N: usize = note_len(&[&PATCH]);
         let Note(bytes): Note<N> = note(&[&PATCH]);
         // "hello" in base64 is aGVsbG8=, the column is a plain number, spaces, percents and line breaks are percent-escaped, other text stays as it is
-        let text = "format 1\nname Offline\nrequired true\npermission remove android.permission.INTERNET\nbundle downloads en fr\npacks editable\npacks cull\nfile key.pem aGVsbG8=\nedit Table.tsv 19 2 255\nedit Text.tsv line 1 two%20words,%20100%25\nasset event.tsv\nstring popup ※One%20line.%0A※Two.\nmeta firebase_messaging_auto_init_enabled false\nsdk minimum 24\nbuild 0a1b en 15.7.0\n".as_bytes();
+        let text = "format 1\nname Offline\nrequired true\npermission remove android.permission.INTERNET\nbundle downloads en fr\npacks editable\npacks cull\nlibraries cull\nfile key.pem aGVsbG8=\nedit Table.tsv 19 2 255\nedit Text.tsv line 1 two%20words,%20100%25\nasset event.tsv\nstring popup ※One%20line.%0A※Two.\nmeta firebase_messaging_auto_init_enabled false\nsdk minimum 24\nbuild 0a1b en 15.7.0\n".as_bytes();
 
         // Elf_Nhdr, then the owner padded to 8, then the text padded to 4 with NULs
         assert_eq!(bytes[..4], [7, 0, 0, 0]);
@@ -772,7 +789,7 @@ mod tests {
         const N: usize = note_len(PATCHES);
         let Note(bytes): Note<N> = note(PATCHES);
         // names joined, shared permission, language, asset, string and meta written once, languages in canonical order, edits in pack order, the higher minimum SDK, only the build both list
-        let text = "format 1\nname Offline + Second\nrequired true\npermission remove android.permission.INTERNET\npermission add android.permission.VIBRATE\nbundle downloads en fr de\npacks editable\npacks cull\nfile key.pem aGVsbG8=\nedit Table.tsv 19 2 255\nedit Text.tsv line 1 two%20words,%20100%25\nedit Table.tsv 20 2 1\nasset event.tsv\nasset extra.tsv\nstring popup ※One%20line.%0A※Two.\nmeta firebase_messaging_auto_init_enabled false\nmeta delayed true\nsdk minimum 26\nbuild 0a1b en 15.7.0\n".as_bytes();
+        let text = "format 1\nname Offline + Second\nrequired true\npermission remove android.permission.INTERNET\npermission add android.permission.VIBRATE\nbundle downloads en fr de\npacks editable\npacks cull\nlibraries cull\nfile key.pem aGVsbG8=\nedit Table.tsv 19 2 255\nedit Text.tsv line 1 two%20words,%20100%25\nedit Table.tsv 20 2 1\nasset event.tsv\nasset extra.tsv\nstring popup ※One%20line.%0A※Two.\nmeta firebase_messaging_auto_init_enabled false\nmeta delayed true\nsdk minimum 26\nbuild 0a1b en 15.7.0\n".as_bytes();
 
         assert_eq!(&bytes[20..20 + text.len()], text);
     }

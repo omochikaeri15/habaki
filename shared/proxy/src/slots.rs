@@ -1,40 +1,57 @@
-use std::{ffi::c_void, fs, io, str};
+use std::{
+    ffi::c_void,
+    fs::{self, File},
+    io,
+    os::unix::fs::FileExt,
+    str,
+};
 
 use libc::{_SC_PAGESIZE, PROT_EXEC, PROT_READ, PROT_WRITE, close, mprotect, pipe, read, sysconf};
 
 use super::log;
 
 const MAPS: &str = "/proc/self/maps";
+const MEMORY: &str = "/proc/self/mem";
 const ATTEMPTS: usize = 3;
 
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub fn write(slot: *mut *const c_void, value: *const c_void) -> bool {
-    let Ok(page) = usize::try_from(unsafe { sysconf(_SC_PAGESIZE) }) else {
-        log::error("the page size could not be read for a table write");
-        return false;
-    };
+    place(slot, value).inspect_err(|text| log::error(text)).is_ok()
+}
+
+fn place(slot: *mut *const c_void, value: *const c_void) -> Result<(), String> {
+    let page = usize::try_from(unsafe { sysconf(_SC_PAGESIZE) }).map_err(|_| String::from("the page size could not be read for a table write"))?;
     let start = (slot as usize & !(page - 1)) as *mut c_void;
 
-    let Some(protection) = (0..ATTEMPTS).find_map(|_| protection(slot as usize)) else {
-        log::error("a function table slot is not in any mapping the memory map lists");
-        return false;
-    };
+    direct(slot, value, start, page).or_else(|refused| {
+        forced(slot, value)
+            .inspect(|()| log::info(&format!("a function table {refused}, as under an ARM translation layer, so the hook went in through {MEMORY}")))
+            .map_err(|err| format!("a function table {refused}, as it does when the game runs through an ARM translation layer, and a write through {MEMORY} failed too ({err})"))
+    })
+}
 
-    if unsafe { mprotect(start, page, PROT_READ | PROT_WRITE) } != 0 {
-        log::error(&format!("a function table could not be made writable: {}", io::Error::last_os_error()));
-        return false;
+fn direct(slot: *mut *const c_void, value: *const c_void, start: *mut c_void, page: usize) -> Result<(), String> {
+    let protection = (0..ATTEMPTS).find_map(|_| protection(slot as usize)).ok_or("is in no mapping the memory map lists")?;
+
+    let locked = protection & PROT_WRITE == 0;
+
+    if locked && unsafe { mprotect(start, page, PROT_READ | PROT_WRITE) } != 0 {
+        return Err(format!("could not be made writable ({})", io::Error::last_os_error()));
     }
 
-    let writable = writable(slot);
-    if writable.is_ok() {
-        unsafe { slot.write_volatile(value) };
-    }
+    let placed = writable(slot).map(|()| unsafe { slot.write_volatile(value) });
 
-    if unsafe { mprotect(start, page, protection) } != 0 {
+    if locked && unsafe { mprotect(start, page, protection) } != 0 {
         log::warn("a function table's protection could not be restored");
     }
 
-    writable.inspect_err(|err| log::error(&format!("a function table refuses writes ({err}), as it does when the game runs through an ARM translation layer"))).is_ok()
+    placed.map_err(|err| format!("refuses writes ({err})"))
+}
+
+fn forced(slot: *mut *const c_void, value: *const c_void) -> io::Result<()> {
+    File::options().write(true).open(MEMORY)?.write_all_at(&(value as usize).to_ne_bytes(), slot as usize as u64)?;
+
+    if unsafe { slot.read_volatile() } == value { Ok(()) } else { Err(io::Error::other("the slot kept its old value")) }
 }
 
 fn writable(slot: *mut *const c_void) -> io::Result<()> {

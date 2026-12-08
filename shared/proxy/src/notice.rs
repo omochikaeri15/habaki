@@ -14,6 +14,10 @@ use super::{
 pub(super) const UNSUPPORTED: &str = "This game version isn't supported";
 pub(super) const UNREADABLE: &str = "This game's version couldn't be read";
 pub(super) const FAILED: &str = "It couldn't be applied to this game";
+pub(super) const TRANSLATION: &str = "ARM Translation Detected";
+pub(super) const TRANSLATED: &str = "This device runs the game's ARM code through a translation layer, where the game freezes while loading";
+pub(super) const CANNOT_START: &str = "The game can't start on this device";
+pub(super) const UNPATCHED: &str = "Running the game without its patches";
 
 const STOPPED: &str = "The game can't run without it";
 const SKIPPED: &str = "Running the game without it";
@@ -49,8 +53,8 @@ struct Reflect {
 
 static NOTICE: OnceLock<Notice> = OnceLock::new();
 
-pub(super) fn stop(vm: *mut c_void, title: &str, reason: &str, details: &[String]) -> bool {
-    let shown = publish(Notice { vm: Vm::new(vm), title: title.to_owned(), message: message(reason, STOPPED, details), stop: true, game: None });
+pub(super) fn stop(vm: *mut c_void, title: &str, reason: &str, outcome: Option<&str>, details: &[String]) -> bool {
+    let shown = publish(Notice { vm: Vm::new(vm), title: title.to_owned(), message: message(reason, outcome.unwrap_or(STOPPED), details), stop: true, game: None });
 
     if !shown {
         log::error("the notice could not be set up, so the game stops without one");
@@ -59,7 +63,7 @@ pub(super) fn stop(vm: *mut c_void, title: &str, reason: &str, details: &[String
     shown
 }
 
-pub(super) fn warn(vm: *mut c_void, title: &str, reason: &str, details: &[String]) {
+pub(super) fn warn(vm: *mut c_void, title: &str, reason: &str, outcome: Option<&str>, details: &[String]) {
     let Some(game) = original(GAME_INIT) else {
         log::warn("the game's activity start could not be found; the game runs without a notice");
         return;
@@ -67,7 +71,7 @@ pub(super) fn warn(vm: *mut c_void, title: &str, reason: &str, details: &[String
 
     let game = unsafe { mem::transmute::<*mut c_void, Init>(game.as_ptr()) };
 
-    if !publish(Notice { vm: Vm::new(vm), title: title.to_owned(), message: message(reason, SKIPPED, details), stop: false, game: Some(game) }) {
+    if !publish(Notice { vm: Vm::new(vm), title: title.to_owned(), message: message(reason, outcome.unwrap_or(SKIPPED), details), stop: false, game: Some(game) }) {
         log::warn("the notice could not be set up; the game runs without one");
     }
 }

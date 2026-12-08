@@ -10,7 +10,7 @@ use std::{
     },
 };
 
-use libc::{PT_LOAD, PT_NOTE, RTLD_NOLOAD, RTLD_NOW, dl_iterate_phdr, dl_phdr_info, dlerror, dlopen, dlsym};
+use libc::{PT_LOAD, PT_NOTE, RTLD_NOLOAD, RTLD_NOW, __system_property_get, c_char, dl_iterate_phdr, dl_phdr_info, dlerror, dlopen, dlsym};
 
 use super::{Build, Patch, jni::Vm, log, notice};
 
@@ -20,6 +20,9 @@ const JNI_ERR: i32 = -1;
 const JNI_VERSION_1_6: i32 = 0x0001_0006;
 const NT_GNU_BUILD_ID: usize = 3;
 const DETAILS: usize = 3;
+const ABI: &CStr = c"ro.product.cpu.abi";
+const PROPERTY: usize = 92;
+const UNDER_TRANSLATION: &str = "this device runs the game's ARM code through a translation layer, where the game freezes while loading; on this device only its x86 code runs";
 
 static VM: OnceLock<Vm> = OnceLock::new();
 static INSTALLED: AtomicBool = AtomicBool::new(false);
@@ -38,7 +41,9 @@ pub enum Next {
 
 struct Failure {
     names: String,
+    title: Option<&'static str>,
     reason: &'static str,
+    outcome: Option<&'static str>,
     details: Vec<String>,
 }
 
@@ -50,8 +55,16 @@ enum Outcome {
 
 impl Outcome {
     fn failed(required: bool, names: String, reason: &'static str, details: Vec<String>) -> Self {
-        let failure = Failure { names, reason, details };
+        Self::of(required, Failure { names, title: None, reason, outcome: None, details })
+    }
 
+    fn translated(required: bool, names: String) -> Self {
+        let (outcome, details) = if required { (notice::CANNOT_START, Vec::new()) } else { (notice::UNPATCHED, vec![names.replace(" + ", ", ")]) };
+
+        Self::of(required, Failure { names, title: Some(notice::TRANSLATION), reason: notice::TRANSLATED, outcome: Some(outcome), details })
+    }
+
+    fn of(required: bool, failure: Failure) -> Self {
         if required { Self::Stopped(failure) } else { Self::Skipped(failure) }
     }
 }
@@ -79,6 +92,10 @@ pub fn load(members: &[Member], vm: *mut c_void) -> Next {
     let build = id.as_deref().and_then(|id| shared(members, id));
 
     let outcome = match (build, id.as_deref()) {
+        _ if translating() => {
+            log::error(&format!("{name}: {UNDER_TRANSLATION}"));
+            Outcome::translated(required, name)
+        }
         (Some(build), _) => {
             let label = format!("build {} ({} {})", build.id, build.region.code(), build.version);
             install(members, build, vm, &name, &label)
@@ -109,14 +126,21 @@ pub fn load(members: &[Member], vm: *mut c_void) -> Next {
         }
         Outcome::Skipped(failure) => {
             INSTALLED.store(true, Ordering::Release);
-            notice::warn(vm, &failure.names, failure.reason, &failure.details);
+            notice::warn(vm, failure.title.unwrap_or(&failure.names), failure.reason, failure.outcome, &failure.details);
             forward()
         }
         Outcome::Stopped(failure) => {
             log::error(&format!("{}: the patch is required, so the game stops here", failure.names));
-            Next::Return(if notice::stop(vm, &failure.names, failure.reason, &failure.details) { JNI_VERSION_1_6 } else { JNI_ERR })
+            Next::Return(if notice::stop(vm, failure.title.unwrap_or(&failure.names), failure.reason, failure.outcome, &failure.details) { JNI_VERSION_1_6 } else { JNI_ERR })
         }
     }
+}
+
+fn translating() -> bool {
+    let mut value = [0 as c_char; PROPERTY];
+    let length = unsafe { __system_property_get(ABI.as_ptr(), value.as_mut_ptr()) };
+
+    cfg!(any(target_arch = "aarch64", target_arch = "arm")) && length > 0 && unsafe { CStr::from_ptr(value.as_ptr()) }.to_bytes().starts_with(b"x86")
 }
 
 fn shared<'a>(members: &'a [Member], id: &[u8]) -> Option<&'a Build> {

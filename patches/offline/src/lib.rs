@@ -30,6 +30,7 @@ pub const PATCH: Patch = Patch {
     required: true,
     permissions: &[Permission::Remove("android.permission.INTERNET"), Permission::Remove("com.google.android.gms.permission.AD_ID")],
     downloads: LANGUAGES,
+    trim: true,
     edits: &[
         Edit { file: OPTIONS, key: "19", column: 2, value: "255" },
         Edit { file: OPTIONS, key: "22", column: 2, value: "235" },
