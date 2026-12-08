@@ -265,7 +265,12 @@ pub(crate) fn install(build: &Build, _: *mut c_void) -> bool {
         health::install(base, base + at.app, at.latch, &at.health),
     ];
 
-    installed.contains(&true)
+    if !installed.contains(&true) {
+        log::error("triptych: none of its parts match this build; every chapter stays as it is");
+        return false;
+    }
+
+    true
 }
 
 fn chapter() -> Option<usize> {

@@ -131,17 +131,17 @@ pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
 }
 
 fn resolve(vm: Vm, env: Env) -> Option<(Game, Method)> {
-    let activity = env.find_class(ACTIVITY)?;
-    let target = env.method(activity, NEW_HTTP_REQUEST, NEW_HTTP_REQUEST_SIGNATURE)?;
-    let byte_buffer = env.find_class(c"java/nio/ByteBuffer")?;
-    let map = env.find_class(c"java/util/HashMap")?;
+    let activity = needed("the activity class", env.find_class(ACTIVITY))?;
+    let target = needed("the activity's request method", env.method(activity, NEW_HTTP_REQUEST, NEW_HTTP_REQUEST_SIGNATURE))?;
+    let byte_buffer = needed("the byte buffer class", env.find_class(c"java/nio/ByteBuffer"))?;
+    let map = needed("the map class", env.find_class(c"java/util/HashMap"))?;
 
     let game = Game {
         vm,
-        activity: env.global(activity)?,
-        allocate_direct: Shared(env.static_method(byte_buffer, c"allocateDirect", c"(I)Ljava/nio/ByteBuffer;")?),
-        byte_buffer: env.global(byte_buffer)?,
-        map_get: Shared(env.method(map, c"get", c"(Ljava/lang/Object;)Ljava/lang/Object;")?),
+        activity: needed("a reference to the activity class", env.global(activity))?,
+        allocate_direct: Shared(needed("the byte buffer's allocator", env.static_method(byte_buffer, c"allocateDirect", c"(I)Ljava/nio/ByteBuffer;"))?),
+        byte_buffer: needed("a reference to the byte buffer class", env.global(byte_buffer))?,
+        map_get: Shared(needed("the map's getter", env.method(map, c"get", c"(Ljava/lang/Object;)Ljava/lang/Object;"))?),
         new_response: unsafe { mem::transmute::<*mut c_void, NewResponse>(game_symbol(c"Java_jp_co_ponos_battlecats_MyActivity_newResponse")?) },
         on_headers: unsafe { mem::transmute::<*mut c_void, OnHeaders>(game_symbol(c"Java_jp_co_ponos_battlecats_MyActivity_onResponseCodeHeaders")?) },
         on_data: unsafe { mem::transmute::<*mut c_void, OnData>(game_symbol(c"Java_jp_co_ponos_battlecats_MyActivity_onResponseData")?) },
@@ -151,8 +151,16 @@ fn resolve(vm: Vm, env: Env) -> Option<(Game, Method)> {
     Some((game, target))
 }
 
+fn needed<T>(what: &str, value: Option<T>) -> Option<T> {
+    if value.is_none() {
+        log::error(&format!("offline: {what} could not be found"));
+    }
+
+    value
+}
+
 fn game_symbol(name: &CStr) -> Option<*mut c_void> {
-    proxy::original(name).map(|symbol| symbol.as_ptr())
+    needed(&name.to_string_lossy(), proxy::original(name).map(|symbol| symbol.as_ptr()))
 }
 
 pub(crate) fn request(env: Env, activity: Object, mut args: Args) -> i32 {

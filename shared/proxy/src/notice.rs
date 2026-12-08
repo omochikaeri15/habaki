@@ -49,8 +49,8 @@ struct Reflect {
 
 static NOTICE: OnceLock<Notice> = OnceLock::new();
 
-pub(super) fn stop(vm: *mut c_void, title: &str, reason: &str) -> bool {
-    let shown = publish(Notice { vm: Vm::new(vm), title: title.to_owned(), message: format!("{reason}\n{STOPPED}"), stop: true, game: None });
+pub(super) fn stop(vm: *mut c_void, title: &str, reason: &str, details: &[String]) -> bool {
+    let shown = publish(Notice { vm: Vm::new(vm), title: title.to_owned(), message: message(reason, STOPPED, details), stop: true, game: None });
 
     if !shown {
         log::error("the notice could not be set up, so the game stops without one");
@@ -59,7 +59,7 @@ pub(super) fn stop(vm: *mut c_void, title: &str, reason: &str) -> bool {
     shown
 }
 
-pub(super) fn warn(vm: *mut c_void, title: &str, reason: &str) {
+pub(super) fn warn(vm: *mut c_void, title: &str, reason: &str, details: &[String]) {
     let Some(game) = original(GAME_INIT) else {
         log::warn("the game's activity start could not be found; the game runs without a notice");
         return;
@@ -67,9 +67,15 @@ pub(super) fn warn(vm: *mut c_void, title: &str, reason: &str) {
 
     let game = unsafe { mem::transmute::<*mut c_void, Init>(game.as_ptr()) };
 
-    if !publish(Notice { vm: Vm::new(vm), title: title.to_owned(), message: format!("{reason}\n{SKIPPED}"), stop: false, game: Some(game) }) {
+    if !publish(Notice { vm: Vm::new(vm), title: title.to_owned(), message: message(reason, SKIPPED, details), stop: false, game: Some(game) }) {
         log::warn("the notice could not be set up; the game runs without one");
     }
+}
+
+fn message(reason: &str, outcome: &str, details: &[String]) -> String {
+    let text = format!("{reason}\n{outcome}");
+
+    if details.is_empty() { text } else { format!("{text}\n\n{}", details.join("\n")) }
 }
 
 fn publish(notice: Notice) -> bool {

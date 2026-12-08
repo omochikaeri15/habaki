@@ -1,4 +1,4 @@
-use std::{ffi::c_void, mem, ptr, slice};
+use std::{ffi::c_void, fmt::Write, io, mem, ptr, slice};
 
 use libc::{MAP_ANONYMOUS, MAP_FAILED, MAP_PRIVATE, _SC_PAGESIZE, Dl_info, PROT_EXEC, PROT_READ, PROT_WRITE, dladdr, mmap, mprotect, munmap, sysconf};
 use super::{log, original};
@@ -13,6 +13,15 @@ pub fn base() -> Option<usize> {
 pub fn holds(base: usize, offset: usize, expected: &[u8]) -> bool {
     let found = unsafe { slice::from_raw_parts((base + offset) as *const u8, expected.len()) };
     found == expected
+}
+
+pub fn found(base: usize, offset: usize, length: usize) -> String {
+    let bytes = unsafe { slice::from_raw_parts((base + offset) as *const u8, length) };
+
+    bytes.iter().fold(String::with_capacity(length * 2), |mut text, byte| {
+        let _ = write!(text, "{byte:02x}");
+        text
+    })
 }
 
 pub fn detour(base: usize, offset: usize, expected: &[u8], target: usize) -> bool {
@@ -35,14 +44,14 @@ fn executable(code: &[u8]) -> Option<usize> {
     let memory = unsafe { mmap(ptr::null_mut(), code.len(), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) };
 
     if memory == MAP_FAILED {
-        log::error("no memory could be mapped for a hook's trampoline");
+        log::error(&format!("no memory could be mapped for a hook's trampoline: {}", io::Error::last_os_error()));
         return None;
     }
 
     unsafe { ptr::copy_nonoverlapping(code.as_ptr(), memory.cast::<u8>(), code.len()) };
 
     if unsafe { mprotect(memory, code.len(), PROT_READ | PROT_EXEC) } != 0 {
-        log::error("a hook's trampoline could not be made executable");
+        log::error(&format!("a hook's trampoline could not be made executable: {}", io::Error::last_os_error()));
         unsafe { munmap(memory, code.len()) };
         return None;
     }
@@ -85,7 +94,7 @@ pub fn patch(base: usize, offset: usize, bytes: &[u8]) -> bool {
     let span = end - start;
 
     if unsafe { mprotect(start as *mut c_void, span, PROT_READ | PROT_WRITE | PROT_EXEC) } != 0 {
-        log::error("a code page could not be made writable for a patch");
+        log::error(&format!("a code page could not be made writable for a patch: {}", io::Error::last_os_error()));
         return false;
     }
 

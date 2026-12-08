@@ -135,7 +135,12 @@ pub(crate) fn install(build: &Build, _: *mut c_void) -> bool {
         held: app + at.held,
     };
 
-    GAME.set(game).is_ok()
+    if GAME.set(game).is_err() {
+        log::error("salvage: set up twice; dropped Tech stays lost");
+        return false;
+    }
+
+    true
 }
 
 unsafe extern "C" fn grant(row: i32, amount: i32, flag: u32, app: *mut c_void) {

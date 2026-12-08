@@ -251,9 +251,14 @@ fn setup(build: &Build) -> bool {
     let word = |offset: usize| unsafe { ((base + offset) as *const usize).read() };
     let hooks = [(&at.section, section as Section as usize, &SECTION), (&at.parse, parse as Parse as usize, &PARSE), (&at.reset, reset as Reset as usize, &RESET)];
 
-    let matches = hooks.iter().all(|(hook, ..)| image::holds(base, hook.offset, hook.head)) && image::holds(base, at.save.0, &at.save.1) && word(at.memory.0 + WORD) == base + at.memory.1;
-    if !matches {
-        log::error("the game's save code does not match this build; patch data cannot be kept in the save");
+    let heads = [("its last section", at.section.offset, at.section.head), ("its parse", at.parse.offset, at.parse.head), ("its reset", at.reset.offset, at.reset.head), ("its write", at.save.0, &at.save.1[..])];
+    if let Some((part, offset, head)) = heads.iter().find(|(_, offset, head)| !image::holds(base, *offset, head)) {
+        log::error(&format!("the game's save code does not match this build at {part} (found {}); patch data cannot be kept in the save", image::found(base, *offset, head.len())));
+        return false;
+    }
+
+    if word(at.memory.0 + WORD) != base + at.memory.1 {
+        log::error("the game's memory stream does not match this build; patch data cannot be kept in the save");
         return false;
     }
 

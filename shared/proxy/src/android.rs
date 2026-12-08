@@ -4,7 +4,10 @@ use std::{
     mem,
     ptr::NonNull,
     slice,
-    sync::OnceLock,
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use libc::{PT_LOAD, PT_NOTE, RTLD_NOLOAD, RTLD_NOW, dl_iterate_phdr, dl_phdr_info, dlerror, dlopen, dlsym};
@@ -16,8 +19,10 @@ const ENTRY: &CStr = c"JNI_OnLoad";
 const JNI_ERR: i32 = -1;
 const JNI_VERSION_1_6: i32 = 0x0001_0006;
 const NT_GNU_BUILD_ID: usize = 3;
+const DETAILS: usize = 3;
 
 static VM: OnceLock<Vm> = OnceLock::new();
+static INSTALLED: AtomicBool = AtomicBool::new(false);
 
 pub type OnLoad = unsafe extern "C" fn(*mut c_void, *mut c_void) -> i32;
 
@@ -31,15 +36,23 @@ pub enum Next {
     Return(i32),
 }
 
+struct Failure {
+    names: String,
+    reason: &'static str,
+    details: Vec<String>,
+}
+
 enum Outcome {
     Installed,
-    Skipped(String, &'static str),
-    Stopped(String, &'static str),
+    Skipped(Failure),
+    Stopped(Failure),
 }
 
 impl Outcome {
-    fn failed(required: bool, name: String, reason: &'static str) -> Self {
-        if required { Self::Stopped(name, reason) } else { Self::Skipped(name, reason) }
+    fn failed(required: bool, names: String, reason: &'static str, details: Vec<String>) -> Self {
+        let failure = Failure { names, reason, details };
+
+        if required { Self::Stopped(failure) } else { Self::Skipped(failure) }
     }
 }
 
@@ -55,6 +68,13 @@ pub fn load(members: &[Member], vm: *mut c_void) -> Next {
     }
 
     let entry = unsafe { dlsym(handle, ENTRY.as_ptr()) };
+    let forward = || if entry.is_null() { Next::Return(JNI_VERSION_1_6) } else { Next::Forward(unsafe { mem::transmute::<*mut c_void, OnLoad>(entry) }) };
+
+    if INSTALLED.load(Ordering::Acquire) {
+        log::warn(&format!("{name}: loaded again in one process; the patches are already in place"));
+        return forward();
+    }
+
     let id = (!entry.is_null()).then(|| build_id(entry as usize)).flatten();
     let build = id.as_deref().and_then(|id| shared(members, id));
 
@@ -64,7 +84,8 @@ pub fn load(members: &[Member], vm: *mut c_void) -> Next {
             install(members, build, vm, &name, &label)
         }
         (None, Some(id)) => {
-            let text = format!("{name}: build {} is not supported", hex(id));
+            let found = format!("build {}", hex(id));
+            let text = format!("{name}: {found} is not supported");
 
             if required {
                 log::error(&text);
@@ -72,25 +93,28 @@ pub fn load(members: &[Member], vm: *mut c_void) -> Next {
                 log::warn(&format!("{text}, the game runs without the patch"));
             }
 
-            Outcome::failed(required, name, notice::UNSUPPORTED)
+            Outcome::failed(required, name, notice::UNSUPPORTED, vec![found])
         }
         (None, None) => {
-            log::error(&format!("{name}: the game library's build ID could not be read"));
-            Outcome::failed(required, name, notice::UNREADABLE)
+            let missing = if entry.is_null() { "the game library has no load entry" } else { "the game library has no build ID" };
+            log::error(&format!("{name}: the game library's build ID could not be read: {missing}"));
+            Outcome::failed(required, name, notice::UNREADABLE, vec![missing.to_owned()])
         }
     };
 
-    let forward = || if entry.is_null() { Next::Return(JNI_VERSION_1_6) } else { Next::Forward(unsafe { mem::transmute::<*mut c_void, OnLoad>(entry) }) };
-
     match outcome {
-        Outcome::Installed => forward(),
-        Outcome::Skipped(names, reason) => {
-            notice::warn(vm, &names, reason);
+        Outcome::Installed => {
+            INSTALLED.store(true, Ordering::Release);
             forward()
         }
-        Outcome::Stopped(names, reason) => {
-            log::error(&format!("{names}: the patch is required, so the game stops here"));
-            Next::Return(if notice::stop(vm, &names, reason) { JNI_VERSION_1_6 } else { JNI_ERR })
+        Outcome::Skipped(failure) => {
+            INSTALLED.store(true, Ordering::Release);
+            notice::warn(vm, &failure.names, failure.reason, &failure.details);
+            forward()
+        }
+        Outcome::Stopped(failure) => {
+            log::error(&format!("{}: the patch is required, so the game stops here", failure.names));
+            Next::Return(if notice::stop(vm, &failure.names, failure.reason, &failure.details) { JNI_VERSION_1_6 } else { JNI_ERR })
         }
     }
 }
@@ -103,19 +127,25 @@ fn shared<'a>(members: &'a [Member], id: &[u8]) -> Option<&'a Build> {
 
 fn install(members: &[Member], build: &Build, vm: *mut c_void, name: &str, label: &str) -> Outcome {
     let mut skipped = Vec::new();
+    let mut details = Vec::new();
 
     for member in members {
-        if (member.install)(build, vm) {
+        let (installed, mut problems) = log::capture(|| (member.install)(build, vm));
+
+        if installed {
             continue;
         }
 
+        let last = problems.split_off(problems.len().saturating_sub(DETAILS));
+
         if member.patch.required {
             log::error(&format!("{}: {label}, installing failed", member.patch.name));
-            return Outcome::Stopped(member.patch.name.to_owned(), notice::FAILED);
+            return Outcome::failed(true, member.patch.name.to_owned(), notice::FAILED, last);
         }
 
         log::warn(&format!("{}: {label}, installing failed, the game runs without it", member.patch.name));
         skipped.push(member.patch.name);
+        details.extend(last);
     }
 
     if skipped.is_empty() {
@@ -123,7 +153,7 @@ fn install(members: &[Member], build: &Build, vm: *mut c_void, name: &str, label
         return Outcome::Installed;
     }
 
-    Outcome::Skipped(skipped.join(" + "), notice::FAILED)
+    Outcome::failed(false, skipped.join(" + "), notice::FAILED, details)
 }
 
 pub fn original(symbol: &CStr) -> Option<NonNull<c_void>> {
