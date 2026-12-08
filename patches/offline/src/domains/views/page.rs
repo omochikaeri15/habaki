@@ -5,7 +5,7 @@ use proxy::{log, packs};
 const LIMIT: usize = 2_000_000;
 const BATCH: usize = 256 * 1024;
 const HIDDEN: &str = "img[data-icon]{visibility:hidden}";
-const RECEIVER: &str = include_str!("../../../web/page.js");
+const RECEIVER: &str = include_str!("../../../embed/web/page.js");
 
 static PICTURES: Mutex<Vec<(String, Option<String>)>> = Mutex::new(Vec::new());
 

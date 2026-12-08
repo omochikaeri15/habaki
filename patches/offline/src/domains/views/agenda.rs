@@ -9,8 +9,8 @@ const KINDS: usize = 9;
 const OWNABLE: usize = 2;
 const PICTURED: [(&str, &str); 2] = [("c", ""), ("g", "_get")];
 const HEAD: &str = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0\">";
-const STYLE: &str = include_str!("../../../web/agenda.css");
-const SCRIPT: &str = include_str!("../../../web/agenda.js");
+const STYLE: &str = include_str!("../../../embed/web/agenda.css");
+const SCRIPT: &str = include_str!("../../../embed/web/agenda.js");
 const FILTERS: [(&str, &str); 11] = [
     ("ctg00", ""),
     ("ctg01", ""),

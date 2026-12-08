@@ -19,7 +19,7 @@ const PLACEMENT: &str = "announcement";
 const ASSET: &str = "file:///android_asset";
 const HEAD: &str = "data:text/html;base64,";
 const BREAK: &str = "<br>";
-const STYLE: &str = include_str!("../../../web/news.css");
+const STYLE: &str = include_str!("../../../embed/web/news.css");
 
 struct Notice<'a> {
     code: u64,

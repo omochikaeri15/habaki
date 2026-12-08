@@ -49,8 +49,8 @@ const RADAR: &str = "gatyaitemD_01_f.png";
 const SHEET: &str = "img031";
 const BADGE: &str = "display:inline-block;width:90px;height:20px;background-position:-86px -229px;vertical-align:middle;zoom:.7;margin:0 0 0 4px";
 const MEDAL: &str = "display:inline-block;width:49px;height:73px;background-position:-433px -137px;vertical-align:middle;zoom:.5;margin:0 4px 0 0";
-const STYLE: &str = include_str!("../../../web/stage.css");
-const SCRIPT: &str = include_str!("../../../web/stage.js");
+const STYLE: &str = include_str!("../../../embed/web/stage.css");
+const SCRIPT: &str = include_str!("../../../embed/web/stage.js");
 
 #[derive(Clone, Copy)]
 enum Cost {

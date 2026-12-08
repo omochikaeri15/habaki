@@ -4,15 +4,15 @@ use proxy::log;
 
 use crate::common::calendar;
 
-const BANNERS: &str = include_str!("../../../data/banners.tsv");
-const CAPSULES: &str = include_str!("../../../data/capsules.tsv");
-const COLLABS: &str = include_str!("../../../data/collabs.tsv");
-const RECURRING: &str = include_str!("../../../data/recurring.tsv");
-const BUNDLES: &str = include_str!("../../../data/bundles.tsv");
-const GATYA: &str = include_str!("../../../data/gatya.tsv");
-const LOGINS: &str = include_str!("../../../data/logins.tsv");
-const MEOWNESDAY: &str = include_str!("../../../data/meownesday.tsv");
-const MISSIONS: &str = include_str!("../../../data/missions.tsv");
+const BANNERS: &str = include_str!("../../../embed/tables/banners.tsv");
+const CAPSULES: &str = include_str!("../../../embed/tables/capsules.tsv");
+const COLLABS: &str = include_str!("../../../embed/tables/collabs.tsv");
+const RECURRING: &str = include_str!("../../../embed/tables/recurring.tsv");
+const BUNDLES: &str = include_str!("../../../embed/tables/bundles.tsv");
+const GATYA: &str = include_str!("../../../embed/tables/gatya.tsv");
+const LOGINS: &str = include_str!("../../../embed/tables/logins.tsv");
+const MEOWNESDAY: &str = include_str!("../../../embed/tables/meownesday.tsv");
+const MISSIONS: &str = include_str!("../../../embed/tables/missions.tsv");
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {

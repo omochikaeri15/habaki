@@ -136,4 +136,4 @@ The collab, season and fest switches act on what the patch generates; a line in 
 Optional. The calendar shows each category as a colored pill with its name. A mod can supply pictures instead, 200 by 65 pixels: `category_icon00_en.png` to `category_icon08_en.png` for the nine categories above, plus `category_icon00_get_en.png` and `category_icon01_get_en.png` for a cat or an evolution the player already has. Another language uses its own code in place of `en`, or the `en` file when it has none. A category without a picture keeps its pill.
 
 ## Examples
-`banner.tsv`, `event.tsv`, `mission.tsv`, `bonus.tsv`, `login.tsv`, `gift.tsv`, `news.tsv` and `boost.tsv` beside this file.
+`banner.tsv`, `event.tsv`, `mission.tsv`, `bonus.tsv`, `login.tsv`, `gift.tsv`, `news.tsv` and `boost.tsv` in `examples/`.

@@ -28,7 +28,7 @@ One line per chapter. Columns are tab-separated. Lines starting with `#` and emp
 - `energy`: energy added to each stage's cost, 0 to 999. The game adds 0, 10, 20.
 - `cannon`: seconds added to the Cat Cannon's recharge, 0 to 999. The game adds 0, 15, 30. Added after the cannon's upgrades; the recharge never goes below the game's minimum.
 
-An empty column or `-` keeps the game's value. A chapter without a line keeps all of them. The game's values, as in `eoc.tsv` beside this file:
+An empty column or `-` keeps the game's value. A chapter without a line keeps all of them. The game's values, as in `examples/eoc.tsv`:
 
 ```
 # chapter	cost	strength	base	energy	cannon

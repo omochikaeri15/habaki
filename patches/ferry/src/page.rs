@@ -1,4 +1,4 @@
-const STYLE: &str = include_str!("../web/page.css");
+const STYLE: &str = include_str!("../embed/web/page.css");
 const SCRIPT: &str = "function status(t){document.getElementById('status').textContent=t}";
 const BACK: &str = "ferry://close";
 const MAIN: &str = "ferry://main";

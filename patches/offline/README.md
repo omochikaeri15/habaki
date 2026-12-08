@@ -11,7 +11,7 @@ Makes the cat game fully offline. Nothing reaches the game's servers, and the ga
 - English only: the game starts in English without asking, and Change Language does nothing.
 - A loaded save's inquiry code is replaced with `offline` and its account token is cleared, so real codes are never shown or kept.
 - Downloaded data is read from the bundled store; nothing is unpacked a second time.
-- Mod files can replace the schedule, fill the mailbox, show news at the main menu, and turn the club, ad rewards and the daily ticket off: `assets/FORMATS.md`.
+- Mod files can replace the schedule, fill the mailbox, show news at the main menu, and turn the club, ad rewards and the daily ticket off: `mods/README.md`.
 
 ## Targets
 | Version | Region | Architectures |

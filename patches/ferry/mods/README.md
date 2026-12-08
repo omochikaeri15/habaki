@@ -11,4 +11,4 @@ On and off switches. A switch that isn't listed, or the whole file missing, is `
 - `page`: the built-in save page. `on`: the data transfer button opens it, with Export to…, Import from… and Restore backup. `off`: the button opens the game's own data transfer page.
 
 ## Example
-`transfer.tsv` beside this file.
+`examples/transfer.tsv`.

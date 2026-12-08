@@ -15,7 +15,7 @@ const SEASONS: &[(&str, u32, u32)] = &[
     ("christmas", 1201, 1226),
     ("new-year", 1225, 116),
 ];
-const SEASON_MAPS: &str = include_str!("../../../data/seasons.tsv");
+const SEASON_MAPS: &str = include_str!("../../../embed/tables/seasons.tsv");
 
 pub(super) struct Spans(Vec<(&'static str, u32, u32)>);
 

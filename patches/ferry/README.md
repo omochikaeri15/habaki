@@ -9,7 +9,7 @@ Exports and imports the cat game's save through Android's file picker.
 - A save from a newer game version is imported only after a warning and Import anyway, and is marked as this version.
 - Without the file picker, exports go to Download and imports are read from `SAVE_DATA` in the game's folder under `Android/data`.
 - Works without a connection.
-- A mod file can turn the built-in page off, which brings back the game's own transfer page: `assets/FORMATS.md`.
+- A mod file can turn the built-in page off, which brings back the game's own transfer page: `mods/README.md`.
 
 ## Targets
 | Version | Region | Architectures |

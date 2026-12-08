@@ -19,8 +19,8 @@ const LEGEND: i32 = 5;
 const UBER: i32 = 4;
 const SUPER: i32 = 3;
 const RARE: i32 = 2;
-const STYLE: &str = include_str!("../../../web/gacha.css");
-const SCRIPT: &str = include_str!("../../../web/gacha.js");
+const STYLE: &str = include_str!("../../../embed/web/gacha.css");
+const SCRIPT: &str = include_str!("../../../embed/web/gacha.js");
 
 struct Unit {
     id: u32,

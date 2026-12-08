@@ -5,7 +5,7 @@ Gives each Empire of Cats chapter its own stages and rules.
 - Its own files set enemy strength with their magnification column, and the enemy base's health as written.
 - `eoc.tsv` sets each chapter's deploy cost, enemy strength, enemy base health, energy, and cannon recharge.
 
-File names and formats: `assets/FORMATS.md`.
+File names and formats: `mods/README.md`.
 
 ## Targets
 | Version | Region | Architectures |
