@@ -1,8 +1,11 @@
-use std::ffi::{CStr, CString};
+use std::{
+    ffi::{CStr, CString},
+    sync::OnceLock,
+};
 
 use proxy::{log, packs, report};
 
-use crate::common::{layout::Game, strings};
+use crate::common::{layout::Game, strings, tree};
 
 const FILE: &str = "traits.tsv";
 const MARK: &CStr = c"＠";
@@ -18,6 +21,9 @@ struct Trait {
 }
 
 const TRAITS: [Trait; 2] = [Trait { word: "witch", key: 13, name: "Witch" }, Trait { word: "eva", key: 14, name: "EVA Angel" }];
+const POPUPS: [&CStr; 2] = [c"potential_skill_name42", c"potential_skill_name43"];
+
+static NAMES: OnceLock<[String; 2]> = OnceLock::new();
 
 pub(super) fn fill(game: &Game) {
     let Some(rows) = rows(game.rows) else {
@@ -42,6 +48,18 @@ pub(super) fn fill(game: &Game) {
     }
 }
 
+pub(super) fn popups(game: &Game) {
+    if unsafe { (game.loaded as *const u8).read() } & 1 == 0 || tree::size(game.texts) == 0 {
+        return;
+    }
+
+    for (key, name) in POPUPS.iter().zip(names()) {
+        if let Ok(text) = CString::new(format!("Target {name}")) {
+            tree::insert_text(game, game.texts, key, &text);
+        }
+    }
+}
+
 fn rows(vector: usize) -> Option<(usize, usize)> {
     let (begin, end) = unsafe { ((vector as *const usize).read(), ((vector + WORD) as *const usize).read()) };
     (begin != 0 && end > begin).then_some((begin, (end - begin) / ROW))
@@ -57,7 +75,11 @@ fn cells((begin, count): (usize, usize), key: usize) -> Option<usize> {
     (first != 0 && end >= first + 2 * CELL).then_some(first)
 }
 
-fn names() -> [String; 2] {
+fn names() -> &'static [String; 2] {
+    NAMES.get_or_init(read)
+}
+
+fn read() -> [String; 2] {
     let mut names = TRAITS.map(|kind| kind.name.to_owned());
 
     let Some(bytes) = packs::read(FILE) else {

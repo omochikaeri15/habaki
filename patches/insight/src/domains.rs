@@ -1,7 +1,9 @@
 mod art;
+mod filter;
 mod guide;
 mod names;
 mod panel;
+mod talents;
 
 use std::ffi::c_void;
 
@@ -16,7 +18,7 @@ pub(crate) fn install(build: &Build, _: *mut c_void) -> bool {
         return false;
     };
 
-    let hooked = panel::install(game) && guide::install(game) && art::install(game);
+    let hooked = panel::install(game) && guide::install(game) && art::install(game) && filter::install(game) && talents::install(game);
     if !hooked {
         log::error("insight: a hook could not be placed; Witch and Eva Angel may show only in part");
     }

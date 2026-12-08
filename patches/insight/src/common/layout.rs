@@ -32,6 +32,46 @@ pub(crate) struct Profile {
     pub(crate) units: usize,
 }
 
+pub(crate) struct Button {
+    pub(crate) sprite: usize,
+    pub(crate) function: usize,
+    pub(crate) functor: usize,
+    pub(crate) menu: usize,
+    pub(crate) key: usize,
+}
+
+pub(crate) struct Sprite {
+    pub(crate) texture: usize,
+    pub(crate) rect: usize,
+    pub(crate) size: usize,
+    pub(crate) children: usize,
+}
+
+pub(crate) struct Filter {
+    pub(crate) open: Head,
+    pub(crate) draw: Head,
+    pub(crate) clear: Head,
+    pub(crate) icons: Head,
+    pub(crate) sites: &'static [usize],
+    buttons: usize,
+    callback: usize,
+    pub(crate) button: Button,
+    pub(crate) sprite: Sprite,
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) live: usize,
+}
+
+pub(crate) struct Talents {
+    pub(crate) open: Head,
+    pub(crate) card: Head,
+    pub(crate) cut_box: Head,
+    pub(crate) ability: usize,
+    pub(crate) sheet: usize,
+    texts: usize,
+    loaded: usize,
+}
+
 pub(crate) struct Addresses {
     build: &'static str,
     pub(crate) panel: Head,
@@ -56,6 +96,9 @@ pub(crate) struct Addresses {
     table: usize,
     rows: usize,
     pub(crate) profile: Profile,
+    pub(crate) filter: Filter,
+    abilities: usize,
+    pub(crate) talents: Talents,
 }
 
 const TABLE: &[Addresses] = &[
@@ -96,6 +139,30 @@ const TABLE: &[Addresses] = &[
         table: 0x3c_51b8,
         rows: 0x40_3270,
         profile: Profile { index: 0x0, map: 0x10, form: 0x40, units: 0x80 },
+        filter: Filter {
+            open: Head { at: 0x5f_a900, bytes: &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0x58, 0x02, 0x00, 0x00], copy: 20 },
+            draw: Head { at: 0x5f_e030, bytes: &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x58], copy: 17 },
+            clear: Head { at: 0x60_0ae0, bytes: &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x20], copy: 15 },
+            icons: Head { at: 0x5f_08a0, bytes: &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0xd8, 0x00, 0x00, 0x00], copy: 20 },
+            sites: &[0x69_4dea, 0x69_5fe6, 0x69_614d, 0x88_99b7],
+            buttons: 0x2e40,
+            callback: 0xc1_23c8,
+            button: Button { sprite: 0x28, function: 0x30, functor: 0x50, menu: 0x38, key: 0x40 },
+            sprite: Sprite { texture: 0xa8, rect: 0xb8, size: 0xc8, children: 0x50 },
+            width: 0x30,
+            height: 0x34,
+            live: 0x50,
+        },
+        abilities: 0x3c_51a0,
+        talents: Talents {
+            open: Head { at: 0x4d_6950, bytes: &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0xa8, 0x02, 0x00, 0x00], copy: 20 },
+            card: Head { at: 0x4d_1e40, bytes: &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0x98, 0x00, 0x00, 0x00], copy: 20 },
+            cut_box: Head { at: 0x36_5a30, bytes: &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x18], copy: 17 },
+            ability: 0x54,
+            sheet: 0x28,
+            texts: 0xc3_dfd0,
+            loaded: 0xc3_dfe8,
+        },
     },
     Addresses {
         build: "d0fb41f0a8376c57634dbbff78be8b20b74af34a",
@@ -134,6 +201,30 @@ const TABLE: &[Addresses] = &[
         table: 0x3c_51b8,
         rows: 0x40_3270,
         profile: Profile { index: 0x0, map: 0x10, form: 0x40, units: 0x80 },
+        filter: Filter {
+            open: Head { at: 0x5c_37e4, bytes: &[0xe8, 0x0f, 0x19, 0xfc, 0xfd, 0x7b, 0x01, 0xa9, 0xfc, 0x6f, 0x02, 0xa9, 0xfa, 0x67, 0x03, 0xa9], copy: 16 },
+            draw: Head { at: 0x5c_6620, bytes: &[0xff, 0x43, 0x02, 0xd1, 0xeb, 0x2b, 0x01, 0x6d, 0xe9, 0x23, 0x02, 0x6d, 0xfd, 0x7b, 0x03, 0xa9], copy: 16 },
+            clear: Head { at: 0x5c_8f68, bytes: &[0xff, 0xc3, 0x01, 0xd1, 0xfd, 0x7b, 0x02, 0xa9, 0xf9, 0x1b, 0x00, 0xf9, 0xf8, 0x5f, 0x04, 0xa9], copy: 16 },
+            icons: Head { at: 0x5b_98e0, bytes: &[0xff, 0x83, 0x04, 0xd1, 0xfd, 0x7b, 0x0c, 0xa9, 0xfc, 0x6f, 0x0d, 0xa9, 0xfa, 0x67, 0x0e, 0xa9], copy: 16 },
+            sites: &[0x64_dad8, 0x64_eabc, 0x64_eb8c, 0x80_6924],
+            buttons: 0x2e40,
+            callback: 0xb4_3828,
+            button: Button { sprite: 0x28, function: 0x30, functor: 0x50, menu: 0x38, key: 0x40 },
+            sprite: Sprite { texture: 0xa8, rect: 0xb8, size: 0xc8, children: 0x50 },
+            width: 0x30,
+            height: 0x34,
+            live: 0x50,
+        },
+        abilities: 0x3c_51a0,
+        talents: Talents {
+            open: Head { at: 0x4b_db94, bytes: &[0xfd, 0x7b, 0xba, 0xa9, 0xfc, 0x6f, 0x01, 0xa9, 0xfa, 0x67, 0x02, 0xa9, 0xf8, 0x5f, 0x03, 0xa9], copy: 16 },
+            card: Head { at: 0x4b_9888, bytes: &[0xff, 0xc3, 0x03, 0xd1, 0xef, 0x3b, 0x05, 0x6d, 0xed, 0x33, 0x06, 0x6d, 0xeb, 0x2b, 0x07, 0x6d], copy: 16 },
+            cut_box: Head { at: 0x36_39c4, bytes: &[0xeb, 0x2b, 0xba, 0x6d, 0xe9, 0x23, 0x01, 0x6d, 0xfd, 0x7b, 0x02, 0xa9, 0xf8, 0x5f, 0x03, 0xa9], copy: 16 },
+            ability: 0x54,
+            sheet: 0x28,
+            texts: 0xb6_f510,
+            loaded: 0xb6_f528,
+        },
     },
     Addresses {
         build: "0d9a0ca4c0c48a0317b2f07a996910fc587c077e",
@@ -171,6 +262,30 @@ const TABLE: &[Addresses] = &[
         table: 0x35_5ae4,
         rows: 0x37_4b40,
         profile: Profile { index: 0x0, map: 0xc, form: 0x24, units: 0x60 },
+        filter: Filter {
+            open: Head { at: 0x4b_3648, bytes: &[0xf0, 0x4f, 0x2d, 0xe9, 0x1c, 0xb0, 0x8d, 0xe2, 0x04, 0xd0, 0x4d, 0xe2], copy: 8 },
+            draw: Head { at: 0x4b_697c, bytes: &[0xf0, 0x4f, 0x2d, 0xe9, 0x1c, 0xb0, 0x8d, 0xe2, 0x04, 0xd0, 0x4d, 0xe2], copy: 8 },
+            clear: Head { at: 0x4b_93f0, bytes: &[0xf0, 0x4b, 0x2d, 0xe9, 0x18, 0xb0, 0x8d, 0xe2, 0x10, 0xd0, 0x4d, 0xe2], copy: 8 },
+            icons: Head { at: 0x4a_8f60, bytes: &[0xf0, 0x4f, 0x2d, 0xe9, 0x1c, 0xb0, 0x8d, 0xe2, 0x94, 0xd0, 0x4d, 0xe2], copy: 8 },
+            sites: &[0x54_a024, 0x54_b1a0, 0x54_b2a0, 0x73_1aa8],
+            buttons: 0x1eb8,
+            callback: 0xa5_5e38,
+            button: Button { sprite: 0x20, function: 0x28, functor: 0x38, menu: 0x2c, key: 0x30 },
+            sprite: Sprite { texture: 0x90, rect: 0x98, size: 0xa8, children: 0x44 },
+            width: 0x18,
+            height: 0x1c,
+            live: 0x28,
+        },
+        abilities: 0x35_5ad8,
+        talents: Talents {
+            open: Head { at: 0x39_3e40, bytes: &[0xf0, 0x4f, 0x2d, 0xe9, 0x1c, 0xb0, 0x8d, 0xe2, 0x04, 0xd0, 0x4d, 0xe2], copy: 8 },
+            card: Head { at: 0x38_f078, bytes: &[0xf0, 0x4f, 0x2d, 0xe9, 0x1c, 0xb0, 0x8d, 0xe2, 0x04, 0xd0, 0x4d, 0xe2], copy: 8 },
+            cut_box: Head { at: 0x22_29d4, bytes: &[0xf0, 0x4f, 0x2d, 0xe9, 0x1c, 0xb0, 0x8d, 0xe2, 0x1c, 0xd0, 0x4d, 0xe2], copy: 8 },
+            ability: 0x30,
+            sheet: 0x18,
+            texts: 0xa6_bcd4,
+            loaded: 0xa6_bce0,
+        },
     },
     Addresses {
         build: "5dceb1d1188b0bede090e70987aa823161a08844",
@@ -209,6 +324,30 @@ const TABLE: &[Addresses] = &[
         table: 0x35_5a64,
         rows: 0x37_4ac0,
         profile: Profile { index: 0x0, map: 0xc, form: 0x24, units: 0x60 },
+        filter: Filter {
+            open: Head { at: 0x5b_6060, bytes: &[0x55, 0x89, 0xe5, 0x53, 0x57, 0x56, 0x81, 0xec, 0x4c, 0x01, 0x00, 0x00], copy: 6 },
+            draw: Head { at: 0x5b_98a0, bytes: &[0x55, 0x89, 0xe5, 0x53, 0x57, 0x56, 0x83, 0xec, 0x5c], copy: 6 },
+            clear: Head { at: 0x5b_c8b0, bytes: &[0x55, 0x89, 0xe5, 0x53, 0x57, 0x56, 0x83, 0xec, 0x1c], copy: 6 },
+            icons: Head { at: 0x5a_bae0, bytes: &[0x55, 0x89, 0xe5, 0x53, 0x57, 0x56, 0x81, 0xec, 0x9c, 0x00, 0x00, 0x00], copy: 6 },
+            sites: &[0x65_db77, 0x65_ec9c, 0x65_edbd, 0x87_9f6c],
+            buttons: 0x1e68,
+            callback: 0xc4_4b18,
+            button: Button { sprite: 0x20, function: 0x28, functor: 0x38, menu: 0x2c, key: 0x30 },
+            sprite: Sprite { texture: 0x90, rect: 0x98, size: 0xa8, children: 0x44 },
+            width: 0x18,
+            height: 0x1c,
+            live: 0x28,
+        },
+        abilities: 0x35_5a58,
+        talents: Talents {
+            open: Head { at: 0x47_a1e0, bytes: &[0x55, 0x89, 0xe5, 0x53, 0x57, 0x56, 0x81, 0xec, 0x9c, 0x01, 0x00, 0x00], copy: 6 },
+            card: Head { at: 0x47_4d80, bytes: &[0x55, 0x89, 0xe5, 0x53, 0x57, 0x56, 0x81, 0xec, 0xcc, 0x00, 0x00, 0x00], copy: 6 },
+            cut_box: Head { at: 0x2f_27d0, bytes: &[0x55, 0x89, 0xe5, 0x53, 0x57, 0x56, 0x83, 0xec, 0x3c], copy: 6 },
+            ability: 0x30,
+            sheet: 0x18,
+            texts: 0xc5_a9fc,
+            loaded: 0xc5_aa08,
+        },
     },
 ];
 
@@ -218,6 +357,7 @@ const NEW: &CStr = c"_Znwm";
 const NEW: &CStr = c"_Znwj";
 const ASSIGN: &CStr = c"_ZNSt6__ndk112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6assignEPKc";
 
+pub(crate) type Forward = unsafe extern "C" fn(usize, usize, usize, usize, usize, usize) -> u64;
 pub(crate) type Targets = unsafe extern "C" fn(i32, i32, i32, i32) -> u8;
 pub(crate) type Surface = unsafe extern "C" fn(*mut c_void, *const c_void, i32, i32, i32, i32);
 pub(crate) type Load = unsafe extern "C" fn(usize, *const Text, *const Text, i32) -> Loaded;
@@ -245,6 +385,11 @@ pub(crate) struct Game {
     pub(crate) traits: usize,
     pub(crate) table: usize,
     pub(crate) rows: usize,
+    pub(crate) buttons: usize,
+    pub(crate) callback: usize,
+    pub(crate) abilities: usize,
+    pub(crate) texts: usize,
+    pub(crate) loaded: usize,
 }
 
 static GAME: OnceLock<Game> = OnceLock::new();
@@ -260,7 +405,7 @@ pub(crate) fn install(build: &Build) -> Option<&'static Game> {
         return None;
     };
 
-    let heads = [&at.panel, &at.hold, &at.guide_draw, &at.guide_update, &at.set_unit, &at.cut, &at.cut_scaled];
+    let heads = [&at.panel, &at.hold, &at.guide_draw, &at.guide_update, &at.set_unit, &at.cut, &at.cut_scaled, &at.filter.open, &at.filter.draw, &at.filter.clear, &at.filter.icons, &at.talents.open, &at.talents.card, &at.talents.cut_box];
     let known = [&at.witch, &at.eva, &at.talent, &at.surface, &at.load, &at.balance];
     let mismatch = heads
         .iter()
@@ -298,6 +443,11 @@ pub(crate) fn install(build: &Build) -> Option<&'static Game> {
         traits: app + at.traits,
         table: app + at.table,
         rows: app + at.rows,
+        buttons: app + at.filter.buttons,
+        callback: base + at.filter.callback,
+        abilities: app + at.abilities,
+        texts: base + at.talents.texts,
+        loaded: base + at.talents.loaded,
     };
 
     if GAME.set(game).is_err() {

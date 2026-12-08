@@ -1,28 +1,22 @@
 use std::{
-    ffi::{CStr, c_void},
+    ffi::c_void,
     mem,
     sync::{
         OnceLock,
-        atomic::{AtomicU8, AtomicUsize, Ordering},
+        atomic::{AtomicU8, Ordering},
     },
 };
 
-use proxy::log;
-
 use crate::common::{
     layout::{self, Game},
-    strings::Text,
+    textures::Png,
 };
 
-const FILES: [&CStr; 2] = [c"witch_s.png", c"eva_s.png"];
 const KEYS: [usize; 2] = [13, 14];
 const MASKS: [i32; 2] = [0x200, 0x400];
-const FILTER: i32 = 0x2601;
 const ICON: i32 = 41;
 const FRAME: i32 = 43;
 const FRAME_CUT: i32 = 0x10f;
-const UNTRIED: usize = 0;
-const MISSING: usize = 1;
 const NONE: u8 = 0;
 pub(super) const PANEL: u8 = 1;
 pub(super) const GUIDE: u8 = 2;
@@ -40,7 +34,7 @@ pub(super) struct Marks {
 
 static ROW: AtomicU8 = AtomicU8::new(NONE);
 static MARKS: AtomicU8 = AtomicU8::new(0);
-static TEXTURES: [AtomicUsize; 2] = [AtomicUsize::new(UNTRIED), AtomicUsize::new(UNTRIED)];
+static ICONS: [Png; 2] = [Png::new(c"witch_s.png", "the game's own icon is drawn"), Png::new(c"eva_s.png", "the game's own icon is drawn")];
 static CUT_ORIGINAL: OnceLock<Cut> = OnceLock::new();
 static SCALED_ORIGINAL: OnceLock<CutScaled> = OnceLock::new();
 
@@ -70,10 +64,10 @@ fn slot(game: &Game, row: u8, cut: i32) -> Option<usize> {
         return None;
     }
 
-    KEYS.iter().position(|&key| table_cut(game, key) == Some(cut))
+    KEYS.iter().position(|&key| trait_cut(game, key) == Some(cut))
 }
 
-fn table_cut(game: &Game, key: usize) -> Option<i32> {
+pub(super) fn trait_cut(game: &Game, key: usize) -> Option<i32> {
     let (begin, end) = unsafe { ((game.table as *const usize).read(), ((game.table + WORD) as *const usize).read()) };
     let row = begin.checked_add(key * 3 * WORD).filter(|&row| row < end)?;
     let (cells, cells_end) = unsafe { ((row as *const usize).read(), ((row + WORD) as *const usize).read()) };
@@ -88,32 +82,7 @@ fn framed(slot: usize) -> bool {
 }
 
 fn texture(game: &Game, slot: usize) -> Option<*const c_void> {
-    match TEXTURES[slot].load(Ordering::Acquire) {
-        MISSING => None,
-        UNTRIED => {
-            let loaded = load(game, slot);
-            TEXTURES[slot].store(loaded.map_or(MISSING, |texture| texture as usize), Ordering::Release);
-            loaded
-        }
-        texture => Some(texture as *const c_void),
-    }
-}
-
-fn load(game: &Game, slot: usize) -> Option<*const c_void> {
-    if unsafe { (game.guard as *const u8).read() } & 1 == 0 {
-        return None;
-    }
-
-    let (name, imgcut) = (Text::borrowed(FILES[slot]), Text::EMPTY);
-    let texture = unsafe { (game.load)(game.cache, &raw const name, &raw const imgcut, FILTER) }.0[0];
-
-    if texture == 0 {
-        log::info(&format!("insight: no {} among the mod's files; the game's own icon is drawn", FILES[slot].to_string_lossy()));
-        return None;
-    }
-
-    log::info(&format!("insight: {} replaces the game's icon", FILES[slot].to_string_lossy()));
-    Some(texture as *const c_void)
+    ICONS[slot].get(game).map(|texture| texture as *const c_void)
 }
 
 unsafe extern "C" fn cut(dc: *mut c_void, sheet: *const c_void, x: i32, y: i32, cut: i32) {

@@ -1,15 +1,13 @@
 use std::{mem, sync::OnceLock};
 
 use crate::common::{
-    layout::{self, Game},
-    tree,
+    layout::{self, Forward, Game},
+    order, tree,
 };
 
 use super::{art, names, panel};
 
 const WORD: usize = size_of::<usize>();
-
-type Forward = unsafe extern "C" fn(usize, usize, usize, usize, usize, usize) -> u64;
 
 static DRAW: OnceLock<Forward> = OnceLock::new();
 static UPDATE: OnceLock<Forward> = OnceLock::new();
@@ -42,7 +40,7 @@ unsafe extern "C" fn draw(profile: usize, b: usize, c: usize, d: usize, e: usize
     let map = profile + game.at.profile.map;
     let lit = [13, 14].map(|key| tree::get(map, key) == Some(true));
     let marks = art::marks(game, unit, form, lit);
-    let splice = panel::spliced(game);
+    let splice = order::splice(game, &order::ADDED);
     let result = art::during(art::GUIDE, marks, || unsafe { original(profile, b, c, d, e, f) });
     drop(splice);
     result
@@ -58,7 +56,7 @@ unsafe extern "C" fn update(profile: usize, b: usize, c: usize, d: usize, e: usi
     };
 
     names::fill(game);
-    let splice = panel::spliced(game);
+    let splice = order::splice(game, &order::ADDED);
     let result = unsafe { original(profile, b, c, d, e, f) };
     drop(splice);
     result
