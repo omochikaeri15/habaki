@@ -1,5 +1,7 @@
 #[cfg(target_os = "android")]
-mod panel;
+mod common;
+#[cfg(target_os = "android")]
+mod domains;
 
 use proxy::{Build, Patch, Region};
 
@@ -17,4 +19,4 @@ const BUILDS: &[Build] = &[Build { id: "5dceb1d1188b0bede090e70987aa823161a08844
 
 pub const PATCH: Patch = Patch { name: "Insight", sdk: Some(24), builds: BUILDS, ..Patch::DEFAULT };
 
-proxy::patch!(PATCH, panel::install);
+proxy::patch!(PATCH, domains::install);

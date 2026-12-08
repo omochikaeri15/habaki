@@ -1,8 +1,10 @@
 # Insight
-Shows the Witch and Eva Angel targets in a cat's info panel, the one with the trait icons, in battle and in the menus. The cat game only lists the ten common traits there.
+Shows the Witch and Eva Angel targets in a cat's trait rows: the info panel (deck in battle, upgrade, map and adoption screens) and the Cat Guide. The cat game only lists the ten common traits there.
 
-- A cat that targets Witches or Eva Angels gets that trait's icon to the left of the trait row.
-- Cats that target neither look as they always did.
+- Witch and Eva Angel sit between Aku and None. A cat that does not target them shows them dimmed, like any other trait it does not target.
+- Press and hold either icon for its description, as with the other traits.
+- A talent that adds either target draws the talent frame around it.
+- Mod files can replace the two icons' art and the names in their descriptions: `mods/README.md`.
 
 ## Targets
 | Version | Region | Architectures |
