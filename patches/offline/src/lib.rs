@@ -36,6 +36,9 @@ pub const PATCH: Patch = Patch {
         Edit { file: OPTIONS, key: "22", column: 2, value: "235" },
         Edit { file: OPTIONS, key: "26", column: 2, value: "260" },
         Edit { file: TEXTS, key: "purchase_unable_android", column: 1, value: "Offline version does not support In-App Purchases" },
+        Edit { file: TEXTS, key: "restart_overwrite", column: 1, value: "Do you want to use the Restart pack?<br><color=255,0,0>※ Using the Restart pack will overwrite existing play progress.<br>※If you do not use it, the Restart pack will be lost.</color>" },
+        Edit { file: TEXTS, key: "restart_reflect", column: 1, value: "The Restart pack has been used!<br>Empire of Cats has been fully cleared!<br>Capsule Tickets received!" },
+        Edit { file: TEXTS, key: "restart_item", column: 1, value: "<flash>Restart Pack Received!</flash><br>Empire of Cats Ch. 3 Cleared!<br>13 Cat Units Received!<br>10 Cat Tickets Received!<br>1 Rare Ticket Received!" },
     ],
     metas: &[
         Text { name: "firebase_analytics_collection_deactivated", value: "true" },
