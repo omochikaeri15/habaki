@@ -20,6 +20,7 @@ const FRAME_CUT: i32 = 0x10f;
 const NONE: u8 = 0;
 pub(super) const PANEL: u8 = 1;
 pub(super) const GUIDE: u8 = 2;
+pub(super) const ENEMY: u8 = 3;
 const WORD: usize = size_of::<usize>();
 const CUT: usize = 1;
 
@@ -30,6 +31,10 @@ type CutScaled = unsafe extern "C" fn(*mut c_void, *const c_void, i32, i32, i32,
 pub(super) struct Marks {
     lit: [bool; 2],
     talented: [bool; 2],
+}
+
+impl Marks {
+    pub(super) const PLAIN: Self = Self { lit: [false; 2], talented: [false; 2] };
 }
 
 static ROW: AtomicU8 = AtomicU8::new(NONE);
@@ -59,8 +64,8 @@ pub(super) fn during<T>(row: u8, marks: Marks, work: impl FnOnce() -> T) -> T {
     result
 }
 
-fn slot(game: &Game, row: u8, cut: i32) -> Option<usize> {
-    if ROW.load(Ordering::Acquire) != row {
+fn slot(game: &Game, rows: &[u8], cut: i32) -> Option<usize> {
+    if !rows.contains(&ROW.load(Ordering::Acquire)) {
         return None;
     }
 
@@ -90,7 +95,7 @@ unsafe extern "C" fn cut(dc: *mut c_void, sheet: *const c_void, x: i32, y: i32, 
         return;
     };
 
-    let Some((game, slot)) = layout::game().and_then(|game| slot(game, PANEL, cut).map(|slot| (game, slot))) else {
+    let Some((game, slot)) = layout::game().and_then(|game| slot(game, &[PANEL], cut).map(|slot| (game, slot))) else {
         return unsafe { original(dc, sheet, x, y, cut) };
     };
 
@@ -109,7 +114,7 @@ unsafe extern "C" fn cut_scaled(dc: *mut c_void, sheet: *const c_void, x: i32, y
         return;
     };
 
-    let Some((game, slot)) = layout::game().and_then(|game| slot(game, GUIDE, cut).map(|slot| (game, slot))) else {
+    let Some((game, slot)) = layout::game().and_then(|game| slot(game, &[GUIDE, ENEMY], cut).map(|slot| (game, slot))) else {
         return unsafe { original(dc, sheet, x, y, width, height, cut) };
     };
 

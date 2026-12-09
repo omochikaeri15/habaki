@@ -2,7 +2,7 @@
 Files that change how Witch and Eva Angel show in the trait rows, the cat filter and the talent screen. Each is optional.
 
 ## witch_s.png, eva_s.png
-Art for the Witch and Eva Angel trait icons, drawn in place of the game's. A PNG of any size, scaled to fit the icon; the game's other trait icons are 41 × 41, the size to draw at for a sharp result. Keep the outside transparent. Dimming and the talent frame apply to it as to the game's art. `examples/witch_s.png` and `examples/eva_s.png` are a matching pair in the game's style.
+Art for the Witch and Eva Angel trait icons, drawn in place of the game's in the cat trait rows and the enemy guide. A PNG of any size, scaled to fit the icon; the game's other trait icons are 41 × 41, the size to draw at for a sharp result. Keep the outside transparent. Dimming and the talent frame apply to it as to the game's art. `examples/witch_s.png` and `examples/eva_s.png` are a matching pair in the game's style.
 
 ## witch_filter_on.png, eva_filter_on.png, witch_filter_label.png, eva_filter_label.png
 Art for the Witch and Eva Angel buttons in the cat filter. Like the game's own trait buttons, each is a button with its label drawn over the middle of it:

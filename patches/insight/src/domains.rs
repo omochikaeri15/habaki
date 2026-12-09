@@ -1,4 +1,5 @@
 mod art;
+mod enemies;
 mod filter;
 mod guide;
 mod names;
@@ -18,7 +19,7 @@ pub(crate) fn install(build: &Build, _: *mut c_void) -> bool {
         return false;
     };
 
-    let hooked = panel::install(game) && guide::install(game) && art::install(game) && filter::install(game) && talents::install(game);
+    let hooked = panel::install(game) && guide::install(game) && art::install(game) && filter::install(game) && talents::install(game) && enemies::install(game);
     if !hooked {
         log::error("insight: a hook could not be placed; Witch and Eva Angel may show only in part");
     }
