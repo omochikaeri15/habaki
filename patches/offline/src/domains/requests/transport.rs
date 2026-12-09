@@ -14,7 +14,7 @@ use proxy::{Build, apk, dispatch, jni::{Env, Method, Object, Shared, Value, Vm},
 
 use crate::{
     common::{calls, frame, prefs, screen},
-    domains::{account::{self, inquiry, language}, banners::tickets, club, downloads::{bundle::{Payload, Unavailable}, downloader, verify, vfs}, mailbox::{gifts, scene}, services::{admob, ads, billing, firebase, network, sales}, views::webview},
+    domains::{account::{self, inquiry, language}, banners::tickets, club, downloads::{bundle::{Payload, Unavailable}, downloader, verify, vfs}, mailbox::{gifts, scene}, maps, services::{admob, ads, billing, firebase, network, sales}, views::webview},
 };
 
 use super::{control, server::{self, Answer, Request}};
@@ -94,6 +94,7 @@ pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
     account::install(build);
     control::install(build);
     tickets::install(build);
+    maps::install(build);
     vfs::install();
     frame::install(build, raw_vm);
 

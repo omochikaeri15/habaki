@@ -59,6 +59,8 @@ Replaces every stage event. Without it, five to ten random events run beside the
 
 - `ids`: comma-separated IDs, mostly stage map IDs, switched on together.
 
+The stage list orders maps by the game's own `Map_option.csv`; Challenge Battle always shows last. The list holds at most 500 maps at once, every kind together; past that the game leaves maps out, collaboration maps first.
+
 The Event Calendar lists a stage only when the game's own `All_day_event.tsv` has a line for it: name, map ID, `1` for a red name or `0`, and the category (`0` Cat Unit, `1` Evolution, `2` Cat Food, `3` Item, `4` XP, `5` Evolve Material, `6` Talent Orb, `7` Cat Ticket, `8` Event Ticket, `-1` none). A mod that adds stages can ship its own copy of that file.
 
 ## mission.tsv

@@ -8,6 +8,8 @@ mod downloads;
 #[cfg(target_os = "android")]
 mod mailbox;
 #[cfg(target_os = "android")]
+pub(crate) mod maps;
+#[cfg(target_os = "android")]
 pub(crate) mod requests;
 #[cfg(target_os = "android")]
 pub(crate) mod schedule;
