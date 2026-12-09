@@ -8,7 +8,7 @@ Makes the cat game fully offline. Nothing reaches the game's servers, and the ga
 - No web page or network dialog opens.
 - A Restart Pack bought in the item shop or claimed from the mailbox asks to be used right there, not at the next visit to the main menu; using it returns to the main menu, as it does there.
 - Challenge Battle always lists last among the event stages.
-- An item shop item priced 0 is free; the game otherwise takes 500 Cat Food for it.
+- A shop item priced 0 is free; the game otherwise takes 500 Cat Food for it.
 - The main menu's Event Calendar opens as a page built on the device, filled by the game with the running schedule.
 - Google Play services is cut off too: analytics and push registration are switched off as the game starts, the advertising ID is withheld, and the account's store purchases are never read.
 - English only: the game starts in English without asking, and Change Language does nothing.
