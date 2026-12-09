@@ -18,4 +18,6 @@ pub(crate) mod schedule;
 #[cfg(target_os = "android")]
 pub(crate) mod services;
 #[cfg(target_os = "android")]
+pub(crate) mod shop;
+#[cfg(target_os = "android")]
 pub(crate) mod views;
