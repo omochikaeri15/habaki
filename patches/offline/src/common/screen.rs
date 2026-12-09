@@ -138,6 +138,10 @@ pub(crate) fn dialog_open() -> bool {
     APP.get().is_some_and(|&(app, at)| dialogs(app, at))
 }
 
+pub(crate) fn covered() -> bool {
+    APP.get().is_some_and(|&(app, at)| dialogs(app, at) || at.covers.iter().any(|cover| unsafe { ((app + cover) as *const u8).read() } != 0))
+}
+
 pub(crate) fn on_page(page: i32) -> bool {
     APP.get().is_some_and(|&(app, at)| read(app, at.scene) == MENU && read(app, at.menu) == page)
 }

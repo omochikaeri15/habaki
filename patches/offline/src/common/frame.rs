@@ -82,7 +82,9 @@ unsafe extern "C" fn process_hook(app: *mut c_void) -> usize {
     inquiry::hide();
     report::settle();
     restart::offer();
-    STEPS.get().map_or(0, |steps| unsafe { (steps.process)(app) })
+    let result = STEPS.get().map_or(0, |steps| unsafe { (steps.process)(app) });
+    restart::settle();
+    result
 }
 
 unsafe extern "C" fn draw_hook(app: *mut c_void) -> usize {
@@ -107,5 +109,6 @@ unsafe extern "C" fn draw_hook(app: *mut c_void) -> usize {
     inquiry::settle();
     inquiry::hide();
     tickets::settle();
+    restart::before_draw();
     STEPS.get().map_or(0, |steps| unsafe { (steps.draw)(app) })
 }
