@@ -198,6 +198,10 @@ pub fn around_restart(handler: Restarting) -> bool {
     RESTARTED.add(handler as usize, "Restart Pack handler")
 }
 
+pub fn restart_hooked() -> bool {
+    RESTART.load(Ordering::Acquire) != 0
+}
+
 pub fn flush() {
     commit(false);
 }

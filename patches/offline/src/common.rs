@@ -1,6 +1,7 @@
 pub(crate) mod boost;
 pub(crate) mod calendar;
 pub(crate) mod calls;
+pub(crate) mod dialog;
 pub(crate) mod frame;
 pub(crate) mod overrides;
 pub(crate) mod prefs;

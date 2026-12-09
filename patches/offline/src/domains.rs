@@ -12,6 +12,8 @@ pub(crate) mod maps;
 #[cfg(target_os = "android")]
 pub(crate) mod requests;
 #[cfg(target_os = "android")]
+pub(crate) mod restart;
+#[cfg(target_os = "android")]
 pub(crate) mod schedule;
 #[cfg(target_os = "android")]
 pub(crate) mod services;

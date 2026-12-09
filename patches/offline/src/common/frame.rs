@@ -9,7 +9,7 @@ use std::{
 
 use proxy::{Build, image, jni::Vm, log, slots};
 
-use crate::domains::{account::inquiry, banners::{special, tickets}, requests::transport, services::{ads, sales}, views::webview};
+use crate::domains::{account::inquiry, banners::{special, tickets}, requests::transport, restart, services::{ads, sales}, views::webview};
 
 use super::{report, screen};
 
@@ -81,6 +81,7 @@ unsafe extern "C" fn process_hook(app: *mut c_void) -> usize {
     screen::hasten();
     inquiry::hide();
     report::settle();
+    restart::offer();
     STEPS.get().map_or(0, |steps| unsafe { (steps.process)(app) })
 }
 

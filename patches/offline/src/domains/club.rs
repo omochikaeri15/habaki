@@ -1,5 +1,4 @@
 use std::{
-    cmp::Ordering,
     ffi::{CStr, c_void},
     mem, ptr,
     sync::{
@@ -12,24 +11,14 @@ use std::{
 use libc::gettid;
 use proxy::{Build, cxx::Text, image, log, save::{self, Entry, Moment}};
 
-use crate::common::{boost::{self, Switch}, screen};
+use crate::common::{boost::{self, Switch}, dialog::{CALL_SLOT, Function, localized}, screen};
 
 const DIALOG_KIND: i32 = 0x24;
-const CALL_SLOT: usize = 6 * size_of::<usize>();
-const DESTROY: usize = 4;
-const DESTROY_DEALLOCATE: usize = 5;
 const UNSUPPORTED: &CStr = c"This mod does not support the officers club system.";
 const ALREADY: &[u8] = b"nyanko_club_error_already_gold_txt1";
 const DAY: u64 = 86_400;
 const PERIOD: u64 = 30 * DAY;
 const WINDOW: u64 = 3 * DAY;
-const WORD: usize = size_of::<usize>();
-const ROOT: usize = WORD;
-const LEFT: usize = 0;
-const RIGHT: usize = WORD;
-const KEY: usize = 4 * WORD;
-const VALUE: usize = 7 * WORD;
-const DEPTH: usize = 64;
 const STAMP_CARD: i32 = 5100;
 
 struct Addresses {
@@ -176,33 +165,11 @@ const TABLE: &[Addresses] = &[
 type Browse = unsafe extern "C" fn(*mut c_void, i32);
 type Request = unsafe extern "C" fn(*mut c_void, *mut Function, bool);
 type ShowDialog = unsafe extern "C" fn(*mut c_void, *const Text, i32, i32, i32, *mut Function);
-type Release = unsafe extern "C" fn(*mut Function);
 type Wipe = unsafe extern "C" fn(usize) -> usize;
 type CountGet = unsafe extern "C" fn(usize, i32) -> i32;
 type CountSet = unsafe extern "C" fn(usize, i32, i32) -> usize;
 type TodayGet = unsafe extern "C" fn(usize, i32) -> u8;
 type TodaySet = unsafe extern "C" fn(usize, i32, bool) -> usize;
-
-#[repr(C)]
-struct Function {
-    buffer: [usize; 4],
-    call: *mut Function,
-}
-
-impl Function {
-    fn release(&mut self) {
-        let call = self.call;
-
-        let (target, slot) = match call {
-            _ if call.is_null() => return,
-            _ if ptr::eq(call, self) => (call, DESTROY),
-            _ => (call, DESTROY_DEALLOCATE),
-        };
-
-        let release = unsafe { mem::transmute::<usize, Release>(*target.cast::<*const usize>().read().add(slot)) };
-        unsafe { release(target) };
-    }
-}
 
 struct Game {
     app: usize,
@@ -479,25 +446,6 @@ fn show(game: &Game, text: *const Text) {
 
     unsafe { (game.show_dialog)((game.app + at.dialogs) as *mut c_void, text, 0, 0, DIALOG_KIND, &raw mut callback) };
     callback.release();
-}
-
-fn localized(map: usize, key: &[u8]) -> Option<*const Text> {
-    let mut node = unsafe { ((map + ROOT) as *const usize).read() };
-
-    for _ in 0..DEPTH {
-        if node == 0 {
-            return None;
-        }
-        let name = unsafe { &*((node + KEY) as *const Text) }.bytes();
-        let side = match key.cmp(name) {
-            Ordering::Less => LEFT,
-            Ordering::Greater => RIGHT,
-            Ordering::Equal => return Some((node + VALUE) as *const Text),
-        };
-        node = unsafe { ((node + side) as *const usize).read() };
-    }
-
-    None
 }
 
 pub(super) fn member() -> Option<Membership> {

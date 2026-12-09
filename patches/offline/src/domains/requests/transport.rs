@@ -14,7 +14,7 @@ use proxy::{Build, apk, dispatch, jni::{Env, Method, Object, Shared, Value, Vm},
 
 use crate::{
     common::{calls, frame, prefs, screen},
-    domains::{account::{self, inquiry, language}, banners::tickets, club, downloads::{bundle::{Payload, Unavailable}, downloader, verify, vfs}, mailbox::{gifts, scene}, maps, services::{admob, ads, billing, firebase, network, sales}, views::webview},
+    domains::{account::{self, inquiry, language}, banners::tickets, club, downloads::{bundle::{Payload, Unavailable}, downloader, verify, vfs}, mailbox::{gifts, scene}, maps, restart, services::{admob, ads, billing, firebase, network, sales}, views::webview},
 };
 
 use super::{control, server::{self, Answer, Request}};
@@ -84,6 +84,7 @@ pub(crate) fn install(build: &Build, raw_vm: *mut c_void) -> bool {
     webview::resolve(env, game.activity.0);
     club::install(build);
     screen::install(build);
+    restart::install(build);
     scene::install(build);
     packs::install(build);
     downloader::install(build);

@@ -34,8 +34,8 @@ pub(crate) struct Layout {
     pub(crate) items: usize,
     banner_on: usize,
     scene: usize,
-    menu: usize,
-    phase: usize,
+    pub(crate) menu: usize,
+    pub(crate) phase: usize,
     covers: [usize; 3],
 }
 
@@ -115,21 +115,36 @@ pub(crate) fn gacha_off() -> Option<bool> {
 }
 
 pub(super) fn idle() -> bool {
-    let Some(&(app, at)) = APP.get() else {
-        return false;
-    };
-    let dialog = |index: usize| unsafe { ((app + at.dialogs + index * WORD) as *const usize).read() };
+    settled(&[TITLE]).is_some()
+}
 
-    read(app, at.scene) == MENU
-        && read(app, at.menu) == TITLE
+pub(crate) fn settled(pages: &[i32]) -> Option<i32> {
+    let &(app, at) = APP.get()?;
+    let page = read(app, at.menu);
+
+    let quiet = read(app, at.scene) == MENU
+        && pages.contains(&page)
         && read(app, at.phase) > 0
         && at.covers.iter().all(|cover| unsafe { ((app + cover) as *const u8).read() } == 0)
-        && dialog(0) == dialog(1)
-        && dialog(3) == dialog(4)
+        && !dialogs(app, at)
         && read(app, at.busy) == 0
         && !requested(app, at)
         && !pending(app, at)
-        && webview::idle()
+        && webview::idle();
+    quiet.then_some(page)
+}
+
+pub(crate) fn dialog_open() -> bool {
+    APP.get().is_some_and(|&(app, at)| dialogs(app, at))
+}
+
+pub(crate) fn on_page(page: i32) -> bool {
+    APP.get().is_some_and(|&(app, at)| read(app, at.scene) == MENU && read(app, at.menu) == page)
+}
+
+fn dialogs(app: usize, at: &Layout) -> bool {
+    let dialog = |index: usize| unsafe { ((app + at.dialogs + index * WORD) as *const usize).read() };
+    dialog(0) != dialog(1) || dialog(3) != dialog(4)
 }
 
 pub(crate) fn hasten() {
