@@ -40,6 +40,10 @@ pub fn hook(base: usize, offset: usize, expected: &[u8], length: usize, target: 
     patch(base, offset, &entry).then_some(trampoline)
 }
 
+pub fn divert(base: usize, offset: usize, expected: &[u8], code: &[u8]) -> bool {
+    jump(0).len() <= expected.len() && holds(base, offset, expected) && executable(code).is_some_and(|stub| patch(base, offset, &jump(stub)))
+}
+
 fn executable(code: &[u8]) -> Option<usize> {
     let memory = unsafe { mmap(ptr::null_mut(), code.len(), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) };
 
@@ -62,22 +66,22 @@ fn executable(code: &[u8]) -> Option<usize> {
 }
 
 #[cfg(target_arch = "x86_64")]
-fn jump(target: usize) -> Vec<u8> {
+pub fn jump(target: usize) -> Vec<u8> {
     [&[0xff, 0x25, 0x00, 0x00, 0x00, 0x00][..], &(target as u64).to_le_bytes()].concat()
 }
 
 #[cfg(target_arch = "aarch64")]
-fn jump(target: usize) -> Vec<u8> {
+pub fn jump(target: usize) -> Vec<u8> {
     [&[0x50, 0x00, 0x00, 0x58, 0x00, 0x02, 0x1f, 0xd6][..], &(target as u64).to_le_bytes()].concat()
 }
 
 #[cfg(target_arch = "arm")]
-fn jump(target: usize) -> Vec<u8> {
+pub fn jump(target: usize) -> Vec<u8> {
     [&[0x04, 0xf0, 0x1f, 0xe5][..], &(target as u32).to_le_bytes()].concat()
 }
 
 #[cfg(target_arch = "x86")]
-fn jump(target: usize) -> Vec<u8> {
+pub fn jump(target: usize) -> Vec<u8> {
     [&[0x68][..], &(target as u32).to_le_bytes(), &[0xc3]].concat()
 }
 

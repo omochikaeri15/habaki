@@ -1,5 +1,7 @@
 #[cfg(target_os = "android")]
 mod checks;
+#[cfg(target_os = "android")]
+mod names;
 
 use proxy::{Build, Patch, Region};
 
@@ -17,4 +19,4 @@ const BUILDS: &[Build] = &[Build { id: "5dceb1d1188b0bede090e70987aa823161a08844
 
 pub const PATCH: Patch = Patch { name: "Unsealed", required: true, editable: true, cull: true, sdk: Some(24), builds: BUILDS, ..Patch::DEFAULT };
 
-proxy::patch!(PATCH, checks::install);
+proxy::patch!(PATCH, |build, vm| checks::install(build, vm) && names::install(build));
